@@ -1,0 +1,23 @@
+{
+    "EAD_Module_4.docx": {
+        "role": "manager",
+        "category": "Executive"
+    },
+    "MODULE_3.docx": {
+        "role": "employee",
+        "category": "General"
+    },
+    "TEst.pdf": {
+        "role": "employee",
+        "category": "Technical",
+        "uploaded_by": "Employee1"
+    },
+    "restricted_plan.docx": {
+        "role": "manager",
+        "category": "Executive"
+    },
+    "public_guide.docx": {
+        "role": "employee",
+        "category": "General"
+    }
+}

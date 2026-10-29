@@ -1,0 +1,15 @@
+flask>=3.0.0
+flask-cors>=4.0.0
+langchain>=0.3.0
+langchain-community>=0.3.0
+langchain-ollama>=0.2.0
+langchain-pinecone>=0.2.0
+langchain-text-splitters>=0.3.0
+pinecone-client>=5.0.0
+python-dotenv>=1.0.0
+pypdf>=4.0.0
+docx2txt>=0.8
+python-pptx>=0.6.21
+openpyxl>=3.1.0
+xlrd>=2.0.0
+requests>=2.31.0
