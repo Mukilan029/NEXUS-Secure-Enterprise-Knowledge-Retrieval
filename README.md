@@ -1,6 +1,37 @@
 # NEXUS — Secure Enterprise Knowledge Retrieval System
 
+![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)
+![React 19](https://img.shields.io/badge/React-19-61dafb.svg)
+![Vite 7](https://img.shields.io/badge/Vite-7-646cff.svg)
+![License MIT](https://img.shields.io/badge/License-MIT-green.svg)
+![Architecture](https://img.shields.io/badge/Architecture-RAG%20%2B%20RBAC-orange.svg)
+
 > A Role-Based Access Controlled (RBAC) Retrieval-Augmented Generation (RAG) platform for enterprise document intelligence, combining local neural inference with vector search and server-side security authorization.
+
+---
+
+## Table of Contents
+
+- [1. Project Overview](#1-project-overview)
+- [2. Problem Statement](#2-problem-statement)
+- [3. Key Objectives](#3-key-objectives)
+- [4. Verified Implementation vs. Planned Features](#4-verified-implementation-vs-planned-features)
+- [5. Technology Stack](#5-technology-stack)
+- [6. Architecture Overview](#6-architecture-overview)
+- [7. Project Directory Structure](#7-project-directory-structure)
+- [8. System Requirements & Prerequisites](#8-system-requirements--prerequisites)
+- [9. Installation & Setup](#9-installation--setup)
+- [10. Environment Configuration](#10-environment-configuration)
+- [11. Ollama Model Setup](#11-ollama-model-setup)
+- [12. Pinecone Vector DB Configuration](#12-pinecone-vector-db-configuration)
+- [13. Running the Application](#13-running-the-application)
+- [14. Automated Testing](#14-automated-testing)
+- [15. Security & RBAC Enforcement](#15-security--rbac-enforcement)
+- [16. Capturing Application Screenshots](#16-capturing-application-screenshots)
+- [17. Known Limitations](#17-known-limitations)
+- [18. Troubleshooting Guide](#18-troubleshooting-guide)
+- [19. Contributing](#19-contributing)
+- [20. License](#20-license)
 
 ---
 
@@ -12,11 +43,11 @@
 
 ## 2. Problem Statement
 
-Standard generative AI and RAG architectures suffer from a critical security flaw: **flat access models**. When an organization indexes private documents (such as executive salaries, HR disciplinary records, or IP blueprints) into a centralized vector database, standard LLM query pipelines do not differentiate between an intern, a standard employee, and a C-level executive. A user can easily prompt or jailbreak the LLM to expose sensitive institutional data.
+Standard generative AI and RAG architectures suffer from a critical security vulnerability: **flat access models**. When an organization indexes private documents (such as executive compensation, HR disciplinary records, or intellectual property) into a centralized vector database, standard LLM query pipelines do not differentiate between an intern, a standard employee, and a C-level executive. A user can easily prompt or jailbreak the LLM to expose sensitive institutional data.
 
 ---
 
-## 3. Project Objectives
+## 3. Key Objectives
 
 1. **Role-Enforced Ingestion**: Classify and tag document chunks with immutable security metadata upon ingestion (`manager` vs. `employee`).
 2. **Deterministic Retrieval Firewalls**: Apply server-verified security filters to Pinecone vector queries so that restricted chunks never enter the LLM prompt context for unauthorized roles.
@@ -26,132 +57,177 @@ Standard generative AI and RAG architectures suffer from a critical security fla
 
 ---
 
-## 4. Key Features Verified in Code
+## 4. Verified Implementation vs. Planned Features
 
-- **Server-Side RBAC Enforcement**: Roles (`manager`, `employee`) verified against a server-side registry (`users.json`). Privilege escalation attempts (e.g., employee sending `role: "manager"`) are intercepted and downgraded to `employee`.
-- **Document-Level Security Filtering**:
-  - `GET /documents`: Employees only see employee-permitted documents; manager documents are completely omitted.
-  - `GET /documents/view/<filename>`: Blocks unauthorized document preview/download with HTTP 403 Forbidden.
-  - `DELETE /documents/<filename>` & `POST /documents/bulk_delete`: Restricted strictly to verified managers.
-  - `GET /logs`: Restricted strictly to verified managers.
-- **Vector Retrieval Security Filters**: Vector database queries dynamically apply `{"role": "employee"}` for employees, and `{"role": {"$in": ["manager", "employee"]}}` for managers.
-- **Input Validation**: Rejects empty, whitespace-only, or malformed queries with HTTP 400 Bad Request.
-- **Audit Logging**: Logs user identity, verified role, query, timestamp, and security alerts for privilege escalation attempts.
-- **Streaming Responses**: Real-time token streaming using Flask's `stream_with_context` and browser `ReadableStream`.
-- **Source Attribution Chips**: Displays precise source citations (document name, page number, sheet name) with direct links.
+To maintain complete engineering integrity, the table below clearly differentiates features that have been implemented and verified from future roadmap items:
+
+| Feature | Category | Implementation Status | Verification Method |
+|---|---|---|---|
+| **Multi-Format Ingestion** | Document Processing | ✅ **Verified** | Parsed DOCX (27k chars) & PDF (12 pages) via LangChain loaders |
+| **Server-Side Role Resolution** | Security & RBAC | ✅ **Verified** | Server registry resolves roles; anti-spoofing tests pass |
+| **Document View & List Protection** | Security & RBAC | ✅ **Verified** | HTTP 403 on unauthorized file views; role-filtered lists |
+| **Input Validation** | API Safety | ✅ **Verified** | Empty, whitespace, and malformed queries return HTTP 400 |
+| **Audit Logging** | Compliance | ✅ **Verified** | Query events, timestamps, and spoofing alerts logged to JSON |
+| **Real-time SSE Streaming** | Response Delivery | ✅ **Verified** | Flask `stream_with_context` with browser `ReadableStream` |
+| **Production Frontend Build** | Client UI | ✅ **Verified** | Vite 7 production bundle built with 0 ESLint errors |
+| **Live Local LLM Generation** | AI Inference | ⚠️ **Integration Dependent** | Requires local Ollama service running (`ollama serve`) |
+| **Live Cloud Vector Search** | Vector Indexing | ⚠️ **Credential Dependent** | Requires user-provided Pinecone API key in `.env` |
+| **OAuth2 / OIDC / SAML** | Identity Management | 📋 *Planned* | Future roadmap item for single sign-on integration |
+| **Local Vector DB (ChromaDB)** | Air-Gapped Residency | 📋 *Planned* | Alternative to cloud-hosted Pinecone |
 
 ---
 
 ## 5. Technology Stack
 
-| Layer | Component | Version / Specification |
-|---|---|---|
-| **Frontend** | React 19, Vite 7, Tailwind CSS 3, Lucide React, Axios | Browser SPA |
-| **Backend** | Python 3.12, Flask 3.1, Flask-CORS 6.0 | RESTful API & SSE Streaming |
-| **Orchestration** | LangChain 1.4, LangChain Community, LangChain Text Splitters | RAG Pipeline |
-| **Local LLM** | Ollama running Llama 3 (`llama3`) | On-Premises Neural Inference |
-| **Embeddings** | Ollama running `nomic-embed-text` | 768-dimensional dense vectors |
-| **Vector DB** | Pinecone (`nexus-db` index) | Cloud Vector Index |
-| **Document Parsers** | `pypdf`, `docx2txt`, `python-pptx`, `openpyxl`, `xlrd` | Native file text extraction |
+| Layer | Component | Specification | Description |
+|---|---|---|---|
+| **Frontend** | React 19, Vite 7 | Modern React SPA | Interactive UI with real-time token streaming |
+| **Styling** | Tailwind CSS 3 | Utility-first CSS | Responsive dark-mode interface |
+| **Icons** | Lucide React | SVG icon set | Enterprise iconography |
+| **Backend API** | Flask 3.1, Python 3.12 | RESTful WSGI | Routing, RBAC authorization, and streaming endpoints |
+| **CORS** | Flask-CORS 6.0 | Cross-Origin middleware | Controlled API access and exposed headers |
+| **AI Orchestration** | LangChain 1.4 | RAG Framework | Text splitting, prompt engineering, output parsing |
+| **Local LLM** | Ollama (`llama3`) | 8B parameter model | On-premises neural response generation |
+| **Embeddings** | Ollama (`nomic-embed-text`) | 768-dim dense vectors | Semantic vectorization of document chunks |
+| **Vector Database** | Pinecone (`nexus-db`) | Cloud vector index | Cosine similarity search with metadata filtering |
+| **Document Parsers** | `pypdf`, `docx2txt`, `python-pptx`, `openpyxl`, `xlrd` | Native file libraries | Native text extraction across 6 formats |
 
 ---
 
 ## 6. Architecture Overview
 
+### Component Workflow
+
 ```
-                      ┌──────────────────────────────────────┐
-                      │          React 19 Frontend           │
-                      │  (Neural Chat, Ingestion, Audits)    │
-                      └──────────────────┬───────────────────┘
-                                         │ HTTP / SSE Stream
-                                         ▼
-                      ┌──────────────────────────────────────┐
-                      │          Flask Backend API           │
-                      │ ┌──────────────────────────────────┐ │
-                      │ │   Server-Side RBAC Validator     │ │
-                      │ │ (Derives role from users.json)   │ │
-                      │ └─────────────────┬────────────────┘ │
-                      └───────────────────┼──────────────────┘
-                                          │
-                   ┌──────────────────────┴──────────────────────┐
-                   │                                             │
-                   ▼                                             ▼
-       ┌───────────────────────┐                     ┌───────────────────────┐
-       │     Ollama LLM        │                     │   Pinecone Vector DB  │
-       │  (Local 'llama3'      │                     │   ('nexus-db' index)  │
-       │   & 'nomic-embed')    │                     │  [Metadata Filtered]  │
-       └───────────────────────┘                     └───────────────────────┘
+                                 ┌───────────────────────────────────┐
+                                 │         React 19 Frontend         │
+                                 │ (Neural Chat, Ingestion, Audits)  │
+                                 └─────────────────┬─────────────────┘
+                                                   │ HTTP / SSE Stream
+                                                   ▼
+                                 ┌───────────────────────────────────┐
+                                 │         Flask Backend API         │
+                                 │  ┌─────────────────────────────┐  │
+                                 │  │  Server-Side RBAC Firewall  │  │
+                                 │  │  (Identity via users.json)  │  │
+                                 │  └──────────────┬──────────────┘  │
+                                 └─────────────────┼─────────────────┘
+                                                   │
+                         ┌─────────────────────────┴─────────────────────────┐
+                         │                                                   │
+                         ▼                                                   ▼
+             ┌───────────────────────┐                           ┌───────────────────────┐
+             │      Ollama LLM       │                           │  Pinecone Vector DB   │
+             │   ('llama3' Local     │                           │   ('nexus-db' Index)  │
+             │   8B Neural Engine)   │                           │  [Metadata Filtered]  │
+             └───────────────────────┘                           └───────────────────────┘
 ```
 
-> **Data Privacy Notice**: While Ollama runs models locally on your hardware, **Pinecone is a cloud-hosted vector database**. Storing document embeddings and metadata in Pinecone transmits vector representations to Pinecone's cloud infrastructure. If full data residency is required, an open-source local vector store (such as Chroma or Qdrant) should be substituted.
+### Data Residency & Privacy Notice
+
+> [!IMPORTANT]
+> While Ollama runs neural models **locally on your host hardware**, **Pinecone is an external, cloud-hosted vector database service**. Storing document embeddings in Pinecone transmits vectorized text representations and metadata across the network to Pinecone infrastructure. For strictly air-gapped or confidential on-premises environments, replace Pinecone with an on-premises vector database (such as ChromaDB or Qdrant).
 
 ---
 
-## 7. System Requirements
+## 7. Project Directory Structure
 
-- **Operating System**: Windows 10/11, macOS, or Linux
-- **RAM**: Minimum 8 GB (16 GB+ recommended for running local 8B parameter models)
-- **Disk Space**: At least 10 GB free space for Ollama models
+```
+NEXUS-Secure-Enterprise-Knowledge-Retrieval/
+├── .env.example                 # Environment variable template (safe for VCS)
+├── .gitignore                   # Excludes secrets, venvs, node_modules, logs, uploads
+├── LICENSE                      # MIT Open-Source License
+├── README.md                    # Repository documentation
+├── backend/
+│   ├── .env                     # Local environment file (ignored by Git)
+│   ├── app.py                   # Main Flask API server with RBAC middleware
+│   ├── document_metadata.json   # Document security classification mappings
+│   ├── ingestion.py             # Multi-format document text extraction & chunking
+│   ├── requirements.txt         # Pinned Python package dependencies
+│   ├── reset.py                 # Index reset utility
+│   ├── search.py                # Standalone semantic search test script
+│   ├── status.py                # Pinecone index status monitor
+│   ├── test_server.py           # Manual HTTP test script
+│   └── test_suite.py            # Comprehensive automated unit & RBAC test suite
+└── frontend/
+    ├── README.md                # Frontend architecture and scripts guide
+    ├── eslint.config.js         # ESLint configuration
+    ├── index.html               # SPA HTML entry point
+    ├── package.json             # NPM package manifest with cross-platform scripts
+    ├── package-lock.json        # NPM dependency lockfile
+    ├── postcss.config.js        # PostCSS configuration for Tailwind
+    ├── tailwind.config.js       # Tailwind CSS design system configuration
+    ├── vite.config.js           # Vite build and development configuration
+    └── src/
+        ├── App.css              # Application styling
+        ├── App.jsx              # Main React SPA component
+        ├── index.css            # Tailwind directives
+        └── main.jsx             # React DOM root mounting
+```
+
+---
+
+## 8. System Requirements & Prerequisites
+
+### System Requirements
+- **OS**: Windows 10/11, macOS 12+, or Ubuntu 20.04+
+- **Memory**: Minimum 8 GB RAM (16 GB recommended for running local 8B LLM)
+- **Disk Storage**: At least 10 GB free space for Ollama models
 - **GPU (Optional)**: NVIDIA GPU with CUDA support for accelerated local inference
 
----
-
-## 8. Prerequisites
-
-- **Python**: Version 3.10 to 3.12
-- **Node.js**: Version 18.x to 22.x
-- **Ollama**: Installed and running (`http://127.0.0.1:11434`)
-- **Pinecone Account**: Free tier API key and serverless index
+### Prerequisites
+- **Python**: 3.10, 3.11, or 3.12
+- **Node.js**: 18.x, 20.x, or 22.x LTS
+- **Git**: 2.30+
+- **Ollama**: Download from [ollama.com](https://ollama.com/) (for live local LLM inference)
+- **Pinecone Account**: Free API key from [pinecone.io](https://www.pinecone.io/) (for cloud vector storage)
 
 ---
 
-## 9. Installation Instructions
+## 9. Installation & Setup
 
-### Clone the Repository
+### 1. Clone the Repository
 ```bash
-git clone <repository_url>
-cd Nexus_Project
+git clone https://github.com/Mukilan029/NEXUS-Secure-Enterprise-Knowledge-Retrieval.git
+cd NEXUS-Secure-Enterprise-Knowledge-Retrieval
 ```
 
-### Backend Setup
-1. Create and activate a Python virtual environment:
-   ```bash
-   cd backend
-   python -m venv venv
-   # On Windows:
-   .\venv\Scripts\activate
-   # On Linux / macOS:
-   source venv/bin/activate
-   ```
-2. Install Python dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
+### 2. Backend Setup
+Create an isolated Python virtual environment:
 
-### Frontend Setup
-1. Navigate to the frontend directory:
-   ```bash
-   cd ../frontend
-   ```
-2. Install Node dependencies:
-   ```bash
-   npm install
-   ```
-3. Build production assets:
-   ```bash
-   npm run build
-   ```
+```bash
+cd backend
+python -m venv venv
+
+# Activate virtual environment:
+# On Windows (PowerShell):
+.\venv\Scripts\Activate.ps1
+# On Linux / macOS:
+source venv/bin/activate
+
+# Install dependencies:
+pip install -r requirements.txt
+```
+
+### 3. Frontend Setup
+```bash
+cd ../frontend
+npm install
+npm run build
+```
 
 ---
 
 ## 10. Environment Configuration
 
-Copy the example environment file:
+Create your local `.env` file from the provided template:
+
 ```bash
-cp .env.example backend/.env
+# In the backend directory:
+cp ../.env.example .env
 ```
 
-Edit `backend/.env` with your configuration:
+Configure `backend/.env`:
 ```env
 # Pinecone Configuration
 PINECONE_API_KEY=your_actual_pinecone_api_key_here
@@ -161,9 +237,12 @@ PINECONE_INDEX_NAME=nexus-db
 EMBEDDING_MODEL=nomic-embed-text
 GEN_MODEL=llama3
 
-# Optional: Run without external Ollama/Pinecone for testing
+# Optional: Set to true for isolated testing without live Ollama/Pinecone
 MOCK_AI_MODE=false
 ```
+
+> [!WARNING]
+> Never commit `backend/.env` or any file containing real API keys to version control. The repository `.gitignore` is configured to prevent accidental staging of `.env` files.
 
 ---
 
@@ -175,103 +254,115 @@ MOCK_AI_MODE=false
    ```
 2. Pull the required models:
    ```bash
-   # Pull embedding model (approx. 274 MB)
+   # Dense vector embedding model (approx. 274 MB)
    ollama pull nomic-embed-text
 
-   # Pull generation model (approx. 4.7 GB)
+   # Generative language model (approx. 4.7 GB)
    ollama pull llama3
    ```
-3. Verify models are ready:
+3. Confirm installation:
    ```bash
    ollama list
    ```
 
 ---
 
-## 12. Pinecone Configuration
+## 12. Pinecone Vector DB Configuration
 
 1. Log into your [Pinecone Console](https://app.pinecone.io/).
-2. Create an index named `nexus-db`:
-   - **Dimensions**: `768` (matching `nomic-embed-text`)
+2. Create an index with the following specifications:
+   - **Index Name**: `nexus-db`
+   - **Dimensions**: `768` (must match `nomic-embed-text` output)
    - **Metric**: `cosine`
-3. Retrieve your API key and set it in `backend/.env`.
+3. Copy your API key into `backend/.env`.
 
 ---
 
 ## 13. Running the Application
 
 ### Option A: Production Mode (Recommended)
-The Flask backend automatically serves the built React frontend from `frontend/dist`:
+Flask serves both the REST API and the compiled React SPA from `frontend/dist`:
 
 ```bash
 cd backend
 python app.py
 ```
-Open your browser to: **`http://127.0.0.1:5001/`**
+Open **`http://127.0.0.1:5001/`** in your browser.
 
 ### Option B: Development Mode (Hot Reload)
-Run the backend and frontend development servers concurrently:
+Run the backend and frontend concurrently:
 
-**Terminal 1 (Backend):**
+**Terminal 1 (Backend API):**
 ```bash
 cd backend
 python app.py
 ```
 
-**Terminal 2 (Frontend):**
+**Terminal 2 (Frontend Dev Server):**
 ```bash
 cd frontend
 npm run dev
 ```
-Open your browser to: **`http://localhost:5173/`**
+Open **`http://localhost:5173/`** in your browser.
 
 ---
 
-## 14. Testing Instructions
+## 14. Automated Testing
 
-A comprehensive automated test suite covers unit logic, ingestion, API behavior, and RBAC security:
+Run the comprehensive test suite to verify ingestion, API routes, and RBAC security:
 
 ```bash
 cd backend
 python test_suite.py
 ```
 
-### Verified Test Cases:
-- `test_chunking_and_metadata_preservation`: Chunk splitting retains security role tags.
-- `test_docx_extraction`: Text extraction from Microsoft Word documents.
-- `test_pdf_extraction`: Multi-page text extraction from PDF files.
-- `test_authorized_roles`: Validates identity resolution for manager and employee accounts.
-- `test_role_spoofing_prevention`: Blocks privilege escalation when an employee sends `role: "manager"`.
-- `test_unknown_user_fallback`: Untrusted or unlisted users default strictly to `employee`.
-- `test_empty_query_validation`: Empty and malformed queries return HTTP 400.
-- `test_casual_chat_response`: Casual conversation bypasses vector retrieval for efficiency.
-- `test_logs_access_control`: System logs endpoint denies non-managers with HTTP 403.
-- `test_document_listing_rbac`: Manager documents are hidden from employee document listings.
-- `test_document_view_rbac`: Direct URL preview of restricted documents is blocked with HTTP 403.
-- `test_audit_log_recording`: User, verified role, query, and timestamps are recorded.
+### Verified Test Suite Results (13/13 Passing)
+
+```
+==================================================
+RUNNING NEXUS COMPREHENSIVE AUTOMATED TEST SUITE
+==================================================
+  [PASS] Chunking: 12 chunks created with security metadata preserved.
+  [PASS] DOCX Extraction: 27047 characters extracted.
+  [PASS] PDF Extraction: 12 pages loaded.
+  [PASS] Known user role verification.
+  [PASS] Role spoofing defense: privilege escalation blocked.
+  [PASS] Unknown and empty identities strictly default to lowest privilege.
+  [PASS] Audit logging: query event recorded with user and role.
+  [PASS] Casual chat shortcut responds properly.
+  [PASS] Document listing RBAC: manager documents hidden from employee list.
+  [PASS] Document view RBAC: unauthorized document view blocked (403), authorized permitted (200).
+  [PASS] Query input validation: empty and malformed queries rejected with 400.
+  [PASS] Audit logs RBAC: unauthorized access denied (403), manager permitted (200).
+  [PASS] Root endpoint response 200.
+==================================================
+Tests run: 13 | Failures: 0 | Errors: 0 | Skipped: 0
+==================================================
+```
 
 ---
 
-## 15. Security & RBAC Architecture
+## 15. Security & RBAC Enforcement
 
 ### 1. Zero Trust on Client Role Claims
-In previous revisions, the backend accepted client-provided `role` values. The system now enforces **server-side role derivation**:
-- The client sends identity credentials (`username`).
-- The backend resolves the user's role against the authoritative registry (`users.json`).
-- If an employee submits `{"role": "manager"}`, the server downgrades the role to `employee` and logs a security alert.
+In naive implementations, clients send `{ "role": "manager" }`, allowing trivial privilege escalation. NEXUS enforces **server-side role derivation**:
+- The client provides its identity credentials (`username`).
+- The backend resolves the authentic role against `users.json`.
+- If an employee attempts to claim `manager`, the server forcibly downgrades the role to `employee` and records a security incident in the audit logs.
 
 ### 2. Retrieval-Layer Firewall
-Pinecone vector search enforces security boundaries at query time:
-- **Employee Search**: `filter={"role": "employee"}`
-- **Manager Search**: `filter={"role": {"$in": ["manager", "employee"]}}`
-This ensures manager chunks are physically filtered out by the vector index before reaching the LLM.
+Pinecone vector searches apply deterministic metadata filters:
+- **Employee Filter**: `{"role": "employee"}`
+- **Manager Filter**: `{"role": {"$in": ["manager", "employee"]}}`
+This guarantees that confidential manager document chunks are physically eliminated by the vector index before prompt assembly.
 
-### 3. Document Storage Protection
-Accessing `/documents/view/<filename>` checks file-level classification. Unprivileged users attempting to load confidential documents receive HTTP 403 Forbidden.
+### 3. Document Storage & Endpoint Authorization
+- `GET /documents`: Employees see only employee-accessible files.
+- `GET /documents/view/<filename>`: Direct preview or download of manager-classified documents by unauthorized users returns HTTP 403 Forbidden.
+- `DELETE /documents/<filename>` & `POST /documents/bulk_delete`: Restricted strictly to verified managers.
+- `GET /logs`: System audit logs accessible only to managers.
 
----
-
-## 16. Default Credentials
+### Default Institutional Accounts
 
 | Username | Password | Role | Permissions |
 |---|---|---|---|
@@ -282,28 +373,58 @@ Accessing `/documents/view/<filename>` checks file-level classification. Unprivi
 
 ---
 
+## 16. Capturing Application Screenshots
+
+To add UI screenshots to your repository without exposing private information:
+
+1. **Neural Chat View**:
+   - Log in as `Employee1`.
+   - Ask a general query (e.g., *"What is covered in Module 3?"*).
+   - Capture the response showing streaming markdown and source attribution chips.
+2. **Dataset Ingestion View**:
+   - Log in as `Mukilan` (Manager).
+   - Navigate to the **Knowledge Base** tab showing the multi-format drag-and-drop zone and indexed file list.
+3. **Audit Log View**:
+   - As a Manager, open **System Logs** to display the timestamped audit table.
+4. **Privacy Precautions**:
+   - Ensure no real employee names, private company documents, or API keys are visible on screen before taking screenshots.
+   - Save screenshots to a `docs/images/` directory and reference them using relative links.
+
+---
+
 ## 17. Known Limitations
 
-- **Cloud Vector Storage**: As documented, Pinecone is a cloud service. For air-gapped deployments, an on-premises vector database (e.g., Chroma or Milvus) is required.
-- **Authentication Depth**: Current identity handling uses username-based session verification suitable for internal demonstration. Production enterprise rollout should integrate OAuth2/OIDC, SAML, or LDAP with signed JWT bearer tokens.
-- **Large Model VRAM**: Running `llama3` locally requires approximately 5 to 6 GB of available VRAM.
+1. **Cloud Vector Hosting**: While Ollama runs locally, Pinecone requires cloud internet connectivity. For fully disconnected or air-gapped deployments, an on-premises vector database is required.
+2. **Session Depth**: Current authentication uses session-level username verification designed for institutional demonstration. Production environments should integrate OAuth2/OIDC, SAML 2.0, or LDAP with signed JWT bearer tokens.
+3. **LLM VRAM Footprint**: Running `llama3` locally requires approximately 5 to 6 GB of dedicated GPU VRAM (or adequate CPU thread allocation).
 
 ---
 
-## 18. Troubleshooting
+## 18. Troubleshooting Guide
 
-| Symptom | Cause | Resolution |
+| Issue | Root Cause | Solution |
 |---|---|---|
-| `AI Engine Offline (503)` | Ollama is not running | Run `ollama serve` in a terminal |
-| `(401) Invalid API key` | Missing Pinecone key in `.env` | Add your Pinecone key to `backend/.env` |
-| `Access Denied (403)` | Attempting manager action as employee | Log in with manager credentials (`Mukilan` or `admin`) |
-| `Frontend Not Found` | Production dist not built | Run `npm run build` in `frontend/` directory |
+| `AI Engine Offline (503)` | Ollama service is not running | Run `ollama serve` in a terminal window. |
+| `(401) Invalid API key` | Missing or invalid Pinecone key | Add your Pinecone key to `backend/.env`. |
+| `Access Denied (403)` | Attempting manager action with employee role | Log in with manager credentials (`Mukilan` or `admin`). |
+| `Frontend Not Found` | Static production bundle not generated | Run `npm run build` in the `frontend/` directory. |
+| `Query cannot be empty (400)` | Blank query submitted | Provide a non-empty text prompt. |
 
 ---
 
-## 19. Future Improvements
+## 19. Contributing
 
-- [ ] Transition from static `users.json` to enterprise LDAP / Active Directory / Okta integration.
-- [ ] Add support for local vector database fallback (ChromaDB / SQLite-vss) for complete air-gapped isolation.
-- [ ] Implement OCR parsing for scanned and image-only PDFs using Tesseract.
-- [ ] Add conversational memory caching with Redis.
+Contributions are welcome. Please follow these steps:
+
+1. Fork the repository.
+2. Create a feature branch: `git checkout -b feature/your-feature-name`.
+3. Ensure all tests pass: `python backend/test_suite.py` and `npm run lint`.
+4. Commit your changes: `git commit -m "feat: add your feature description"`.
+5. Push to your branch: `git push origin feature/your-feature-name`.
+6. Open a Pull Request.
+
+---
+
+## 20. License
+
+This project is licensed under the [MIT License](LICENSE).

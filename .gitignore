@@ -34,10 +34,12 @@ frontend/dist-ssr/
 *.sw?
 .DS_Store
 
-# Logs
+# Logs & Runtime Data
 *.log
 npm-debug.log*
 audit_logs.json
+users.json
+backend/users.json
 
 # Documents (user uploads - not source code)
 backend/documents/*.pdf
