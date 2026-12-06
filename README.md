@@ -1,14 +1,10 @@
 ![Nexus — Document search](./cover.svg)
 
-**[Setup](#9-installation--setup) · [React client](frontend/src/App.jsx) · [API](backend/app.py) · [Tests](backend/test_suite.py)**
-
----
-
-Search indexed documents and inspect the sources used to answer a question. The React client talks to a Flask API, with Pinecone for retrieval and Ollama for local inference.
+Can two people ask the same question and get answers from different documents? In Nexus, the server resolves the user’s role before searching the index. The documents returned by that search determine what the model can use in its answer.
 
 | Task | Start here |
 | --- | --- |
-| Configure the service | [Environment template](.env.example) and [setup guide](#9-installation--setup) |
+| Configure the service | [Environment template](.env.example) and [setup guide](#installation--setup) |
 | Trace a query | [API](backend/app.py) and [retrieval](backend/search.py) |
 | Review the interface | [React application](frontend/src/App.jsx) |
 | Check behaviour | [Test suite](backend/test_suite.py) |
@@ -16,29 +12,9 @@ Search indexed documents and inspect the sources used to answer a question. The 
 > **Development use.** The client stores user records in browser storage. Use test credentials and sample documents. Verify server-side authorization and data handling before connecting sensitive records.
 
 <details>
-<summary>Implementation notes, architecture and project layout</summary>
+<summary>Stack, architecture and project layout</summary>
 
-## Implementation status
-
-Current features and planned work are listed separately.
-
-| Feature | Category | Implementation Status | Verification Method |
-|---|---|---|---|
-| **Multi-Format Ingestion** | Document Processing | ✅ **Verified** | Parsed DOCX (27k chars) & PDF (12 pages) via LangChain loaders |
-| **Server-Side Role Resolution** | Security & RBAC | ✅ **Verified** | Server registry resolves roles; anti-spoofing tests pass |
-| **Document View & List Protection** | Security & RBAC | ✅ **Verified** | HTTP 403 on unauthorized file views; role-filtered lists |
-| **Input Validation** | API Safety | ✅ **Verified** | Empty, whitespace, and malformed queries return HTTP 400 |
-| **Audit Logging** | Compliance | ✅ **Verified** | Query events, timestamps, and spoofing alerts logged to JSON |
-| **Real-time SSE Streaming** | Response Delivery | ✅ **Verified** | Flask `stream_with_context` with browser `ReadableStream` |
-| **Production Frontend Build** | Client UI | ✅ **Verified** | Vite 7 production bundle built with 0 ESLint errors |
-| **Live Local LLM Generation** | AI Inference | ⚠️ **Integration Dependent** | Requires local Ollama service running (`ollama serve`) |
-| **Live Cloud Vector Search** | Vector Indexing | ⚠️ **Credential Dependent** | Requires user-provided Pinecone API key in `.env` |
-| **OAuth2 / OIDC / SAML** | Identity Management | 📋 *Planned* | Future roadmap item for single sign-on integration |
-| **Local Vector DB (ChromaDB)** | Air-Gapped Residency | 📋 *Planned* | Alternative to cloud-hosted Pinecone |
-
----
-
-## 5. Technology Stack
+## Technology Stack
 
 | Layer | Component | Specification | Description |
 |---|---|---|---|
@@ -55,7 +31,7 @@ Current features and planned work are listed separately.
 
 ---
 
-## 6. Architecture Overview
+## Architecture Overview
 
 ### Component Workflow
 
@@ -87,11 +63,11 @@ Current features and planned work are listed separately.
 ### Data Residency & Privacy Notice
 
 > [!IMPORTANT]
-> While Ollama runs neural models **locally on your host hardware**, **Pinecone is an external, cloud-hosted vector database service**. Storing document embeddings in Pinecone transmits vectorized text representations and metadata across the network to Pinecone infrastructure. For strictly air-gapped or confidential on-premises environments, replace Pinecone with an on-premises vector database (such as ChromaDB or Qdrant).
+> Ollama runs locally. Pinecone receives embeddings and metadata over the network. For an offline deployment, replace Pinecone with a local vector store.
 
 ---
 
-## 7. Project Directory Structure
+## Project Directory Structure
 
 ```
 NEXUS-Secure-Enterprise-Knowledge-Retrieval/
@@ -131,7 +107,7 @@ NEXUS-Secure-Enterprise-Knowledge-Retrieval/
 
 </details>
 
-## 8. System Requirements & Prerequisites
+## System Requirements & Prerequisites
 
 ### System Requirements
 - **OS**: Windows 10/11, macOS 12+, or Ubuntu 20.04+
@@ -148,7 +124,7 @@ NEXUS-Secure-Enterprise-Knowledge-Retrieval/
 
 ---
 
-## 9. Installation & Setup
+## Installation & Setup
 
 ### 1. Clone the Repository
 ```bash
@@ -182,7 +158,7 @@ npm run build
 
 ---
 
-## 10. Environment Configuration
+## Environment Configuration
 
 Create your local `.env` file from the provided template:
 
@@ -210,7 +186,7 @@ MOCK_AI_MODE=false
 
 ---
 
-## 11. Ollama Model Setup
+## Ollama Model Setup
 
 1. Start the Ollama background daemon:
    ```bash
@@ -231,7 +207,7 @@ MOCK_AI_MODE=false
 
 ---
 
-## 12. Pinecone Vector DB Configuration
+## Pinecone Vector DB Configuration
 
 1. Log into your [Pinecone Console](https://app.pinecone.io/).
 2. Create an index with the following specifications:
@@ -242,9 +218,9 @@ MOCK_AI_MODE=false
 
 ---
 
-## 13. Running the Application
+## Running the Application
 
-### Option A: Production Mode (Recommended)
+### Serve the built client
 Flask serves both the REST API and the compiled React SPA from `frontend/dist`:
 
 ```bash
@@ -253,7 +229,7 @@ python app.py
 ```
 Open **`http://127.0.0.1:5001/`** in your browser.
 
-### Option B: Development Mode (Hot Reload)
+### Run the development server
 Run the backend and frontend concurrently:
 
 **Terminal 1 (Backend API):**
@@ -271,7 +247,7 @@ Open **`http://localhost:5173/`** in your browser.
 
 ---
 
-## 14. Automated Testing
+## Automated Testing
 
 Run the comprehensive test suite to verify ingestion, API routes, and RBAC security:
 
@@ -280,7 +256,7 @@ cd backend
 python test_suite.py
 ```
 
-### Verified Test Suite Results (13/13 Passing)
+### Recorded test results
 
 ```
 ==================================================
@@ -306,7 +282,7 @@ Tests run: 13 | Failures: 0 | Errors: 0 | Skipped: 0
 
 ---
 
-## 15. Security & RBAC Enforcement
+## Security & RBAC Enforcement
 
 ### 1. Zero Trust on Client Role Claims
 In naive implementations, clients send `{ "role": "manager" }`, allowing trivial privilege escalation. NEXUS enforces **server-side role derivation**:
@@ -337,26 +313,7 @@ This guarantees that confidential manager document chunks are physically elimina
 
 ---
 
-## 16. Capturing Application Screenshots
-
-To add UI screenshots to your repository without exposing private information:
-
-1. **Neural Chat View**:
-   - Log in as `Employee1`.
-   - Ask a general query (e.g., *"What is covered in Module 3?"*).
-   - Capture the response showing streaming markdown and source attribution chips.
-2. **Dataset Ingestion View**:
-   - Log in as `Mukilan` (Manager).
-   - Navigate to the **Knowledge Base** tab showing the multi-format drag-and-drop zone and indexed file list.
-3. **Audit Log View**:
-   - As a Manager, open **System Logs** to display the timestamped audit table.
-4. **Privacy Precautions**:
-   - Ensure no real employee names, private company documents, or API keys are visible on screen before taking screenshots.
-   - Save screenshots to a `docs/images/` directory and reference them using relative links.
-
----
-
-## 17. Known Limitations
+## Known Limitations
 
 1. **Cloud Vector Hosting**: While Ollama runs locally, Pinecone requires cloud internet connectivity. For fully disconnected or air-gapped deployments, an on-premises vector database is required.
 2. **Session Depth**: Current authentication uses session-level username verification designed for institutional demonstration. Production environments should integrate OAuth2/OIDC, SAML 2.0, or LDAP with signed JWT bearer tokens.
@@ -364,7 +321,7 @@ To add UI screenshots to your repository without exposing private information:
 
 ---
 
-## 18. Troubleshooting Guide
+## Troubleshooting Guide
 
 | Issue | Root Cause | Solution |
 |---|---|---|
@@ -376,7 +333,7 @@ To add UI screenshots to your repository without exposing private information:
 
 ---
 
-## 19. Contributing
+## Contributing
 
 Contributions are welcome. Please follow these steps:
 
@@ -389,6 +346,6 @@ Contributions are welcome. Please follow these steps:
 
 ---
 
-## 20. License
+## License
 
 This project is licensed under the [MIT License](LICENSE).
