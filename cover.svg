@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="292" viewBox="0 0 1200 292" role="img" aria-label="Nexus — Document search">
+ <rect width="1200" height="292" rx="14" fill="#102d2d"/>
+ <g font-family="DejaVu Sans,Arial,sans-serif">
+ <path d="M59 63h30" stroke="#8ee4c5" stroke-width="4"/>
+ <text x="104" y="70" fill="#8ee4c5" font-size="19" font-weight="bold" letter-spacing="3">DOCUMENT SEARCH</text>
+ <text x="55" y="168" fill="#fffaf2" font-size="76" font-weight="bold" letter-spacing="-3">Nexus</text>
+ <text x="60" y="228" fill="#e0e5e8" font-size="23" xml:space="preserve">React   /   Flask   /   Pinecone</text>
+ </g>
+ <rect x="815" y="85" width="156" height="165" rx="7" fill="#102d2d" stroke="#8ee4c5" stroke-width="3"/><rect x="837" y="66" width="156" height="165" rx="7" fill="#102d2d" stroke="#8ee4c5" stroke-width="3"/><rect x="859" y="47" width="156" height="165" rx="7" fill="#102d2d" stroke="#8ee4c5" stroke-width="3"/><polyline points="882,78 981,78" stroke="#8ee4c5" stroke-width="5" opacity="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/><polyline points="882,100 972,100" stroke="#8ee4c5" stroke-width="5" opacity="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/><polyline points="882,122 963,122" stroke="#8ee4c5" stroke-width="5" opacity="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/><polyline points="882,144 954,144" stroke="#8ee4c5" stroke-width="5" opacity="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/><circle cx="1008" cy="165" r="44" fill="#102d2d" stroke="#f1cf85" stroke-width="7"/><polyline points="1040,197 1085,242" stroke="#f1cf85" stroke-width="9" opacity="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

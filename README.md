@@ -1,4 +1,8 @@
-# Nexus · Document search
+![Nexus — Document search](./cover.svg)
+
+**[Setup](#9-installation--setup) · [React client](frontend/src/App.jsx) · [API](backend/app.py) · [Tests](backend/test_suite.py)**
+
+---
 
 Search indexed documents and inspect the sources used to answer a question. The React client talks to a Flask API, with Pinecone for retrieval and Ollama for local inference.
 
@@ -16,7 +20,7 @@ Search indexed documents and inspect the sources used to answer a question. The 
 
 ## Implementation status
 
-To maintain complete engineering integrity, the table below clearly differentiates features that have been implemented and verified from future roadmap items:
+Current features and planned work are listed separately.
 
 | Feature | Category | Implementation Status | Verification Method |
 |---|---|---|---|
