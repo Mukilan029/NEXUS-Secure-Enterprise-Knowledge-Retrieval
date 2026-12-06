@@ -1,63 +1,20 @@
-# NEXUS — Secure Enterprise Knowledge Retrieval System
+# Nexus · Document search
 
-![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)
-![React 19](https://img.shields.io/badge/React-19-61dafb.svg)
-![Vite 7](https://img.shields.io/badge/Vite-7-646cff.svg)
-![License MIT](https://img.shields.io/badge/License-MIT-green.svg)
-![Architecture](https://img.shields.io/badge/Architecture-RAG%20%2B%20RBAC-orange.svg)
+Search indexed documents and inspect the sources used to answer a question. The React client talks to a Flask API, with Pinecone for retrieval and Ollama for local inference.
 
-> A Role-Based Access Controlled (RBAC) Retrieval-Augmented Generation (RAG) platform for enterprise document intelligence, combining local neural inference with vector search and server-side security authorization.
+| Task | Start here |
+| --- | --- |
+| Configure the service | [Environment template](.env.example) and [setup guide](#9-installation--setup) |
+| Trace a query | [API](backend/app.py) and [retrieval](backend/search.py) |
+| Review the interface | [React application](frontend/src/App.jsx) |
+| Check behaviour | [Test suite](backend/test_suite.py) |
 
----
+> **Development use.** The client stores user records in browser storage. Use test credentials and sample documents. Verify server-side authorization and data handling before connecting sensitive records.
 
-## Table of Contents
+<details>
+<summary>Implementation notes, architecture and project layout</summary>
 
-- [1. Project Overview](#1-project-overview)
-- [2. Problem Statement](#2-problem-statement)
-- [3. Key Objectives](#3-key-objectives)
-- [4. Verified Implementation vs. Planned Features](#4-verified-implementation-vs-planned-features)
-- [5. Technology Stack](#5-technology-stack)
-- [6. Architecture Overview](#6-architecture-overview)
-- [7. Project Directory Structure](#7-project-directory-structure)
-- [8. System Requirements & Prerequisites](#8-system-requirements--prerequisites)
-- [9. Installation & Setup](#9-installation--setup)
-- [10. Environment Configuration](#10-environment-configuration)
-- [11. Ollama Model Setup](#11-ollama-model-setup)
-- [12. Pinecone Vector DB Configuration](#12-pinecone-vector-db-configuration)
-- [13. Running the Application](#13-running-the-application)
-- [14. Automated Testing](#14-automated-testing)
-- [15. Security & RBAC Enforcement](#15-security--rbac-enforcement)
-- [16. Capturing Application Screenshots](#16-capturing-application-screenshots)
-- [17. Known Limitations](#17-known-limitations)
-- [18. Troubleshooting Guide](#18-troubleshooting-guide)
-- [19. Contributing](#19-contributing)
-- [20. License](#20-license)
-
----
-
-## 1. Project Overview
-
-**NEXUS** is an enterprise-grade document intelligence and retrieval platform engineered to securely index, search, and synthesize knowledge across organizational hierarchies. NEXUS addresses the challenge of deploying Retrieval-Augmented Generation (RAG) in corporate settings by enforcing strict **Role-Based Access Control (RBAC)** at the vector retrieval layer, API boundary, and document storage level.
-
----
-
-## 2. Problem Statement
-
-Standard generative AI and RAG architectures suffer from a critical security vulnerability: **flat access models**. When an organization indexes private documents (such as executive compensation, HR disciplinary records, or intellectual property) into a centralized vector database, standard LLM query pipelines do not differentiate between an intern, a standard employee, and a C-level executive. A user can easily prompt or jailbreak the LLM to expose sensitive institutional data.
-
----
-
-## 3. Key Objectives
-
-1. **Role-Enforced Ingestion**: Classify and tag document chunks with immutable security metadata upon ingestion (`manager` vs. `employee`).
-2. **Deterministic Retrieval Firewalls**: Apply server-verified security filters to Pinecone vector queries so that restricted chunks never enter the LLM prompt context for unauthorized roles.
-3. **Anti-Spoofing Identity Verification**: Authoritatively derive caller roles from server-side user registries, rejecting client-side header or payload tampering.
-4. **Multi-Format Document Parsing**: Support text extraction from enterprise document formats: PDF, DOCX, TXT, PPTX, XLSX, and XLS.
-5. **Streaming & Auditing**: Stream generated answers via Server-Sent Events (SSE) while preserving an audit trail of queries and access attempts.
-
----
-
-## 4. Verified Implementation vs. Planned Features
+## Implementation status
 
 To maintain complete engineering integrity, the table below clearly differentiates features that have been implemented and verified from future roadmap items:
 
@@ -166,6 +123,9 @@ NEXUS-Secure-Enterprise-Knowledge-Retrieval/
 ```
 
 ---
+
+
+</details>
 
 ## 8. System Requirements & Prerequisites
 
