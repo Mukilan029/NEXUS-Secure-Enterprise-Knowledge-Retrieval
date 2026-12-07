@@ -75,7 +75,7 @@ export default function App() {
       setIsAuthenticated(true);
       setActiveTab("chat");
     } else {
-      setLoginError("Access Denied: Invalid username or password.");
+      setLoginError("Check your username and password and try again.");
     }
   };
 
@@ -103,36 +103,36 @@ export default function App() {
   const handleCreateAccount = (e) => {
     e.preventDefault();
     if (userDB.some(u => u.username.toLowerCase() === newUsername.toLowerCase())) {
-        setAdminMessage("❌ User already exists!");
+        setAdminMessage("That username is taken.");
         return;
     }
     setUserDB([...userDB, { username: newUsername, password: newPassword, role: newRole }]);
-    setAdminMessage(`✅ Successfully created ${newRole}: ${newUsername}`);
+    setAdminMessage(`Added ${newUsername} as ${newRole}.`);
     setNewUsername("");
     setNewPassword("");
   };
 
   const handleDeleteUser = (usernameToDelete) => {
     if (usernameToDelete.toLowerCase() === currentUser.username.toLowerCase()) {
-        setAdminMessage("❌ You cannot delete your own account!");
+        setAdminMessage("You can’t remove your own account.");
         return;
     }
     if (window.confirm(`Delete ${usernameToDelete}?`)) {
         setUserDB(userDB.filter(u => u.username !== usernameToDelete));
-        setAdminMessage(`🗑️ User ${usernameToDelete} deleted.`);
+        setAdminMessage(`User ${usernameToDelete} deleted.`);
     }
   };
 
   const handleDeleteDocument = async (filename) => {
     if (!window.confirm(`Permanently delete ${filename}?`)) return;
-    setUploadStatus(`🗑️ Deleting ${filename}...`);
+    setUploadStatus(`Deleting ${filename}...`);
     try {
       const res = await axios.delete(`${API_BASE}/documents/${filename}`, { 
         headers: { "X-Username": currentUser.username, "Role": currentUser.role }
       });
-      setUploadStatus(`✅ ${res.data.message}`);
+      setUploadStatus(`${res.data.message}`);
       fetchDocuments();
-    } catch { setUploadStatus("\u274c Failed to delete."); }
+    } catch { setUploadStatus("Failed to delete."); }
   };
 
   const handleToggleSelect = (filename) => {
@@ -152,16 +152,16 @@ export default function App() {
   const handleDeleteSelected = async () => {
     if (selectedFiles.size === 0) return;
     if (!window.confirm(`Permanently delete ${selectedFiles.size} selected file(s)?`)) return;
-    setUploadStatus(`🗑️ Deleting ${selectedFiles.size} file(s)...`);
+    setUploadStatus(`Deleting ${selectedFiles.size} file(s)...`);
     try {
       const res = await axios.post(`${API_BASE}/documents/bulk_delete`, 
         { filenames: Array.from(selectedFiles) }, 
         { headers: { "X-Username": currentUser.username, "Role": currentUser.role }}
       );
-      setUploadStatus(`✅ ${res.data.message}`);
+      setUploadStatus(`${res.data.message}`);
       setSelectedFiles(new Set());
       fetchDocuments();
-    } catch { setUploadStatus("\u274c Failed to delete files."); }
+    } catch { setUploadStatus("Failed to delete files."); }
   };
 
   const handleAsk = async () => {
@@ -188,7 +188,7 @@ export default function App() {
 
       if (!response.ok) {
         const errData = await response.json();
-        setMessages(prev => [...prev, { role: "bot", text: `\u274c ${errData.error || "Server Connection Error"}` }]);
+        setMessages(prev => [...prev, { role: "bot", text: `${errData.error || "Server Connection Error"}` }]);
         setLoading(false);
         return;
       }
@@ -211,7 +211,7 @@ export default function App() {
         });
       }
     } catch {
-      setMessages(prev => [...prev, { role: "bot", text: "\u274c Connection Error. Is the Nexus backend running?" }]);
+      setMessages(prev => [...prev, { role: "bot", text: "Couldn’t reach the document server. Check the connection and try again." }]);
     }
     setLoading(false);
   };
@@ -240,10 +240,10 @@ export default function App() {
           "X-Username": currentUser.username
         } 
       });
-      setUploadStatus("✅ " + res.data.message);
+      setUploadStatus(res.data.message);
       setFiles([]); 
       fetchDocuments(); 
-    } catch { setUploadStatus("\u274c Upload Failed. Check backend connection."); }
+    } catch { setUploadStatus("Upload failed. Check the server connection and try again."); }
     setLoading(false);
   };
 
@@ -267,14 +267,14 @@ export default function App() {
               </div>
             </div>
             <div>
-              <label className="block text-sm font-medium text-zinc-300 mb-2">Passcode</label>
+              <label className="block text-sm font-medium text-zinc-300 mb-2">Password</label>
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500" size={18} />
-                <input type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} placeholder="Enter your credentials..." className="w-full bg-zinc-950 text-white pl-10 pr-4 py-3 rounded-lg border border-gray-700 focus:border-teal-500 outline-none" required />
+                <input type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} placeholder="Password" className="w-full bg-zinc-950 text-white pl-10 pr-4 py-3 rounded-lg border border-gray-700 focus:border-teal-500 outline-none" required />
               </div>
             </div>
             {loginError && <div className="text-red-400 text-sm text-center bg-red-900/20 py-2 rounded-lg border border-red-900/50">{loginError}</div>}
-            <button type="submit" className="w-full bg-teal-600 hover:bg-teal-500 text-white font-bold py-3 rounded-lg flex items-center justify-center gap-2"><Shield size={20} /> Authenticate</button>
+            <button type="submit" className="w-full bg-teal-600 hover:bg-teal-500 text-white font-bold py-3 rounded-lg flex items-center justify-center gap-2"><Shield size={20} /> Sign in</button>
           </form>
         </div>
       </div>
@@ -284,9 +284,9 @@ export default function App() {
   return (
     <div className="flex h-screen bg-zinc-900 text-white font-sans">
       <div className="w-72 bg-gray-800 p-6 flex flex-col border-r border-gray-700">
-        <h1 className="text-2xl font-bold flex items-center gap-2 mb-8 text-teal-400"><Shield size={28} /> NEXUS <span className="text-xs bg-teal-900 text-teal-200 px-2 py-1 rounded">CORE</span></h1>
+        <h1 className="text-2xl font-bold flex items-center gap-2 mb-8 text-teal-400"><Shield size={28} /> Nexus <span className="text-xs bg-teal-900 text-teal-200 px-2 py-1 rounded">Library</span></h1>
         <div className="mb-8 p-4 bg-zinc-900 rounded-xl border border-gray-700">
-            <p className="text-xs text-gray-500 uppercase font-bold tracking-tight">Logged in as</p>
+            <p className="text-xs text-gray-500 uppercase font-bold tracking-tight">Signed in as</p>
             <p className="text-white font-medium capitalize flex items-center gap-2 mt-1">
                 <UserCheck size={16} className={currentUser.role === "manager" ? "text-teal-400" : "text-green-400"}/> 
                 {currentUser.username} <span className="text-xs text-gray-500">({currentUser.role})</span>
@@ -294,33 +294,33 @@ export default function App() {
         </div>
 
         <div className="flex flex-col gap-2 mb-auto">
-            <button onClick={() => setActiveTab("chat")} className={`p-3 rounded-lg flex items-center gap-3 ${activeTab === "chat" ? "bg-gray-700 text-white" : "text-zinc-300 hover:text-white"}`}> <Bot size={20} /> Neural Chat </button>
+            <button onClick={() => setActiveTab("chat")} className={`p-3 rounded-lg flex items-center gap-3 ${activeTab === "chat" ? "bg-gray-700 text-white" : "text-zinc-300 hover:text-white"}`}> <Bot size={20} /> Ask a question </button>
             {currentUser.role === "manager" && (
                 <>
-                    <button onClick={() => { setActiveTab("upload"); fetchDocuments(); }} className={`p-3 rounded-lg flex items-center gap-3 ${activeTab === "upload" ? "bg-gray-700 text-white" : "text-zinc-300 hover:text-white"}`}> <Database size={20} /> Knowledge Base </button>
-                    <button onClick={() => setActiveTab("admin")} className={`p-3 rounded-lg flex items-center gap-3 ${activeTab === "admin" ? "bg-gray-700 text-white" : "text-zinc-300 hover:text-white"}`}> <Users size={20} /> Team Management </button>
-                    <button onClick={() => { setActiveTab("logs"); fetchLogs(); }} className={`p-3 rounded-lg flex items-center gap-3 ${activeTab === "logs" ? "bg-gray-700 text-white" : "text-zinc-300 hover:text-white"}`}> <ClipboardList size={20} /> System Logs </button>
+                    <button onClick={() => { setActiveTab("upload"); fetchDocuments(); }} className={`p-3 rounded-lg flex items-center gap-3 ${activeTab === "upload" ? "bg-gray-700 text-white" : "text-zinc-300 hover:text-white"}`}> <Database size={20} /> Documents </button>
+                    <button onClick={() => setActiveTab("admin")} className={`p-3 rounded-lg flex items-center gap-3 ${activeTab === "admin" ? "bg-gray-700 text-white" : "text-zinc-300 hover:text-white"}`}> <Users size={20} /> Team </button>
+                    <button onClick={() => { setActiveTab("logs"); fetchLogs(); }} className={`p-3 rounded-lg flex items-center gap-3 ${activeTab === "logs" ? "bg-gray-700 text-white" : "text-zinc-300 hover:text-white"}`}> <ClipboardList size={20} /> Activity </button>
                 </>
             )}
         </div>
-        <button onClick={handleLogout} className="mt-8 p-3 w-full rounded-lg flex items-center justify-center gap-2 text-red-400 hover:bg-red-900/20 hover:text-red-300 transition-colors border border-transparent hover:border-red-900/50"><Lock size={18} /> End Session</button>
+        <button onClick={handleLogout} className="mt-8 p-3 w-full rounded-lg flex items-center justify-center gap-2 text-red-400 hover:bg-red-900/20 hover:text-red-300 transition-colors border border-transparent hover:border-red-900/50"><Lock size={18} /> Sign out</button>
       </div>
 
       <div className="flex-1 flex flex-col relative">
         {activeTab === "chat" && (
             <>
                 <div className="bg-gray-800/50 border-b border-gray-700 p-4 flex justify-between items-center">
-                    <span className="text-sm text-zinc-300 font-medium">Session Active</span>
+                    <span className="text-sm text-zinc-300 font-medium">Signed in</span>
                     <div className="flex gap-3">
                         <button onClick={handleExportChat} className="flex items-center gap-2 text-sm text-teal-400 hover:text-teal-300 transition-colors bg-teal-900/20 px-3 py-1.5 rounded-lg border border-teal-900/50"><Download size={16} /> Export</button>
-                        <button onClick={handleClearChat} className="flex items-center gap-2 text-sm text-red-400 hover:text-red-300 transition-colors bg-red-900/20 px-3 py-1.5 rounded-lg border border-red-900/50"><Trash2 size={16} /> Clear Chat</button>
+                        <button onClick={handleClearChat} className="flex items-center gap-2 text-sm text-red-400 hover:text-red-300 transition-colors bg-red-900/20 px-3 py-1.5 rounded-lg border border-red-900/50"><Trash2 size={16} /> Clear chat</button>
                     </div>
                 </div>
                 <div className="flex-1 p-8 overflow-y-auto space-y-6">
                 {messages.map((msg, index) => (
                     <div key={index} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
                     <div className={`max-w-[75%] p-4 rounded-lg ${msg.role === "user" ? "bg-teal-600 text-white" : "bg-gray-700 text-gray-100 border border-gray-600"}`}>
-                        <div className="text-xs opacity-50 font-bold mb-1 uppercase">{msg.role === "user" ? currentUser.username : "Nexus AI"}</div>
+                        <div className="text-xs opacity-50 font-bold mb-1 uppercase">{msg.role === "user" ? currentUser.username : "Nexus"}</div>
                         <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
                         {msg.role === "bot" && msg.sources && msg.sources.length > 0 && (
                             <div className="mt-3 pt-3 border-t border-gray-600/50">
@@ -350,7 +350,7 @@ export default function App() {
                 {loading && messages[messages.length - 1]?.role === "user" && (
                     <div className="flex justify-start">
                         <div className="max-w-[70%] p-4 rounded-lg bg-gray-700 text-gray-100 border border-gray-600">
-                            <div className="text-xs opacity-50 font-bold mb-2 uppercase">Nexus AI</div>
+                            <div className="text-xs opacity-50 font-bold mb-2 uppercase">Nexus</div>
                             <div className="flex gap-1.5 items-center h-4">
                                 <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
                                 <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
@@ -362,7 +362,7 @@ export default function App() {
                 </div>
                 <div className="p-6 bg-gray-800 border-t border-gray-700">
                     <div className="flex gap-4 max-w-4xl mx-auto">
-                        <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleAsk()} placeholder="Ask Nexus..." className="flex-1 bg-zinc-900 text-white p-4 rounded-xl border border-gray-600 focus:border-teal-500 outline-none" />
+                        <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleAsk()} placeholder="What would you like to find in your documents?" className="flex-1 bg-zinc-900 text-white p-4 rounded-xl border border-gray-600 focus:border-teal-500 outline-none" />
                         <button onClick={handleAsk} disabled={loading} className="bg-teal-600 px-6 rounded-xl hover:bg-teal-500 disabled:opacity-50"><Send size={20} /></button>
                     </div>
                 </div>
@@ -375,7 +375,7 @@ export default function App() {
                <div className="w-full max-w-2xl bg-gray-800 p-8 rounded-lg border border-gray-700 shadow-none mb-8">
                     <div className="text-center mb-8">
                         <div className="w-16 h-16 bg-teal-900/30 rounded-full flex items-center justify-center mx-auto mb-4 text-teal-400"><Database size={32}/></div>
-                        <h2 className="text-2xl font-bold text-white">Dataset Ingestion</h2>
+                        <h2 className="text-2xl font-bold text-white">Add documents</h2>
                     </div>
                     <div className="border-2 border-dashed border-gray-600 rounded-xl p-8 text-center bg-zinc-900/50">
                         <FileText className="mx-auto mb-4 text-gray-500" size={40} />
@@ -383,19 +383,19 @@ export default function App() {
                         <p className="text-gray-500 text-xs mb-6">Supported: PDF, DOCX, TXT, PPTX, XLSX, XLS</p>
                         <div className="flex gap-4 justify-center">
                             <button onClick={() => fileInputRef.current.click()} className="flex items-center gap-2 bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-xl"><FilePlus size={18} /> Select File(s)</button>
-                            <button onClick={() => folderInputRef.current.click()} className="flex items-center gap-2 bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-xl"><FolderInput size={18} /> Select Folder</button>
+                            <button onClick={() => folderInputRef.current.click()} className="flex items-center gap-2 bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-xl"><FolderInput size={18} /> Select folder</button>
                         </div>
                         <input type="file" multiple ref={fileInputRef} accept=".pdf,.docx,.txt,.pptx,.ppt,.xlsx,.xls" onChange={handleFileChange} className="hidden" />
                         <input type="file" multiple webkitdirectory="" directory="" ref={folderInputRef} accept=".pdf,.docx,.txt,.pptx,.ppt,.xlsx,.xls" onChange={handleFileChange} className="hidden" />
                     </div>
                     <div className="mt-6">
-                        <button onClick={handleUpload} disabled={files.length === 0 || loading} className="w-full bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white font-bold p-4 rounded-xl">{loading ? "Indexing Data..." : "Upload to Knowledge Base"}</button>
+                        <button onClick={handleUpload} disabled={files.length === 0 || loading} className="w-full bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white font-bold p-4 rounded-xl">{loading ? "Indexing Data..." : "Upload to Documents"}</button>
                     </div>
                     {uploadStatus && <div className="mt-6 p-4 rounded-lg text-sm text-center font-medium bg-zinc-900/50 border border-gray-700 text-gray-300">{uploadStatus}</div>}
                 </div>
                 <div className="w-full max-w-2xl bg-gray-800 p-8 rounded-lg border border-gray-700 shadow-none">
                      <div className="flex justify-between items-center mb-4 border-b border-gray-700 pb-2">
-                         <h3 className="text-lg font-bold text-white flex items-center gap-2"><FileDigit size={20} className="text-teal-400" /> Current Database </h3>
+                         <h3 className="text-lg font-bold text-white flex items-center gap-2"><FileDigit size={20} className="text-teal-400" /> Indexed documents </h3>
                          {databaseFiles.length > 0 && (
                              <div className="flex gap-2">
                                  <button onClick={handleSelectAll} className="text-xs bg-gray-700 hover:bg-gray-600 text-white py-1 px-3 rounded">{selectedFiles.size === databaseFiles.length ? "Deselect All" : "Select All"}</button>
@@ -426,7 +426,7 @@ export default function App() {
                <div className="w-full max-w-2xl bg-gray-800 p-8 rounded-lg border border-gray-700 shadow-none">
                     <div className="text-center mb-10">
                         <div className="w-16 h-16 bg-green-900/30 rounded-full flex items-center justify-center mx-auto mb-4 text-green-400"><UserPlus size={32}/></div>
-                        <h2 className="text-2xl font-bold text-white">Team Management</h2>
+                        <h2 className="text-2xl font-bold text-white">Team</h2>
                     </div>
                     <div className="bg-zinc-900/50 p-6 rounded-xl border border-gray-700 mb-8">
                         <form onSubmit={handleCreateAccount} className="space-y-4">
@@ -449,7 +449,7 @@ export default function App() {
                         {adminMessage && <div className="mt-4 p-3 rounded-lg text-sm text-center font-medium bg-zinc-900/50 border border-gray-700 text-gray-300">{adminMessage}</div>}
                     </div>
                     <div className="bg-zinc-900/50 p-6 rounded-xl border border-gray-700">
-                        <h3 className="text-lg font-bold text-white mb-4 border-b border-gray-700 pb-2">Active Users</h3>
+                        <h3 className="text-lg font-bold text-white mb-4 border-b border-gray-700 pb-2">Accounts</h3>
                         <div className="space-y-3">
                             {userDB.map((user, idx) => (
                                 <div key={idx} className="flex justify-between items-center bg-gray-800 p-3 rounded-lg border border-gray-700">
@@ -463,14 +463,13 @@ export default function App() {
             </div>
         )}
 
-        {/* --- NEW: SYSTEM LOGS TAB --- */}
         {activeTab === "logs" && currentUser.role === "manager" && (
             <div className="flex-1 flex flex-col p-12 bg-zinc-900 overflow-y-auto items-center">
                 <div className="w-full max-w-4xl bg-gray-800 p-8 rounded-lg border border-gray-700 shadow-none">
                     <div className="text-center mb-10">
                         <div className="w-16 h-16 bg-purple-900/30 rounded-full flex items-center justify-center mx-auto mb-4 text-purple-400"><ClipboardList size={32}/></div>
-                        <h2 className="text-2xl font-bold text-white">System Audit Logs</h2>
-                        <p className="text-zinc-300 mt-2">Track all AI interactions across the network.</p>
+                        <h2 className="text-2xl font-bold text-white">Search history</h2>
+                        <p className="text-zinc-300 mt-2">Review past questions, who asked them and when.</p>
                     </div>
 
                     <div className="bg-zinc-900/50 rounded-xl border border-gray-700 overflow-hidden">
