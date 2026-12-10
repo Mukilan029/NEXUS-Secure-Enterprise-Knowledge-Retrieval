@@ -4,18 +4,15 @@ import sys
 import json
 import re
 import webbrowser
+import secrets
+import time
+from getpass import getpass
+from threading import RLock
+from werkzeug.security import check_password_hash, generate_password_hash
 from datetime import datetime
 from threading import Timer
-from flask import Flask, request, jsonify, Response, stream_with_context, send_from_directory
-from flask_cors import CORS
+from flask import Flask, g, request, jsonify, Response, stream_with_context, send_from_directory
 from werkzeug.utils import secure_filename
-from langchain_ollama import OllamaEmbeddings, ChatOllama
-from langchain_pinecone import PineconeVectorStore
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import StrOutputParser
-from pinecone import Pinecone
-from ingestion import ingest_file
-
 # --- CONFIGURATION ---
 from dotenv import load_dotenv
 load_dotenv()
@@ -30,55 +27,71 @@ USERS_FILE = os.path.join(os.path.dirname(__file__), 'users.json')
 DOC_METADATA_FILE = os.path.join(os.path.dirname(__file__), 'document_metadata.json')
 MOCK_AI_MODE = os.environ.get("MOCK_AI_MODE", "false").lower() == "true"
 
+if not MOCK_AI_MODE:
+    from langchain_ollama import OllamaEmbeddings, ChatOllama
+    from langchain_pinecone import PineconeVectorStore
+    from langchain_core.prompts import ChatPromptTemplate
+    from langchain_core.output_parsers import StrOutputParser
+    from pinecone import Pinecone
+    from ingestion import ingest_file
+
 # Supported upload formats
 ALLOWED_EXTENSIONS = {'pdf', 'txt', 'docx', 'pptx', 'ppt', 'xlsx', 'xls'}
 
 if PINECONE_KEY:
     os.environ["PINECONE_API_KEY"] = PINECONE_KEY
-else:
+elif not MOCK_AI_MODE:
     print("[WARNING] PINECONE_API_KEY not set. Vector database operations will fail.")
 
 if not os.path.exists(UPLOAD_FOLDER):
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 # --- USER REGISTRY & ROLE-BASED ACCESS CONTROL (RBAC) ---
-DEFAULT_USERS = {
-    "mukilan": {"role": "manager", "name": "Mukilan"},
-    "admin": {"role": "manager", "name": "Admin"},
-    "employee1": {"role": "employee", "name": "Employee1"},
-    "sriram": {"role": "employee", "name": "Sriram"}
-}
+_registry_lock = RLock()
+_sessions = {}
+SESSION_SECONDS = 8 * 60 * 60
+COOKIE = 'nexus_session'
+
 
 def load_users():
-    """Load authoritative user database from server storage."""
-    if os.path.exists(USERS_FILE):
-        try:
-            with open(USERS_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return DEFAULT_USERS.copy()
+    try:
+        with open(USERS_FILE, encoding="utf-8") as source:
+            return json.load(source)
+    except FileNotFoundError:
+        return {}
 
-def save_users(users_dict):
-    """Save user database to server storage."""
-    with open(USERS_FILE, 'w', encoding='utf-8') as f:
-        json.dump(users_dict, f, indent=4)
 
-def get_verified_role(username, claimed_role=None):
-    """
-    CRITICAL SECURITY CHECK:
-    Derives the verified role from the server-side user registry.
-    If username exists in registry, returns their authentic role, preventing privilege escalation.
-    If user is unknown, strictly defaults to lowest privilege ('employee').
-    """
-    if not username:
-        return 'employee'
+def save_users(users):
+    temporary = USERS_FILE + ".local"
+    with open(temporary, "w", encoding="utf-8") as target:
+        json.dump(users, target, indent=2)
+    os.replace(temporary, USERS_FILE)
+
+
+def setup_manager():
+    """Bootstrap once, without saving a default password in the repository."""
     users = load_users()
-    clean_user = str(username).strip().lower()
-    if clean_user in users:
-        return users[clean_user]['role']
-    # Unknown user: never grant manager privileges based on client request
-    return 'employee'
+    if any(u.get("role") == "manager" and u.get("password_hash") for u in users.values()):
+        return
+    password = os.environ.get("NEXUS_MANAGER_PASSWORD")
+    if not password and sys.stdin.isatty():
+        password = getpass("Choose a password for admin (at least 12 characters): ")
+        if getpass("Repeat password: ") != password:
+            raise SystemExit("Passwords differ. Run python app.py again.")
+    if not password or len(password) < 12:
+        raise SystemExit("First run: set NEXUS_MANAGER_PASSWORD to at least 12 characters or use an interactive terminal.")
+    users["admin"] = {"role": "manager", "name": "admin", "password_hash": generate_password_hash(password)}
+    save_users(users)
+
+
+def public_user(user):
+    return {"username": user["name"], "role": user["role"]}
+
+
+def json_object():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
 
 def load_doc_metadata():
     """Load document-level security metadata."""
@@ -96,7 +109,7 @@ def save_doc_metadata(meta):
         json.dump(meta, f, indent=4)
 
 def record_audit_log(username, verified_role, query_text, attempted_role=None, status="OK"):
-    """Record an immutable audit log entry."""
+    """Append a query to the local audit file."""
     entry = {
         "timestamp": datetime.now().strftime("%Y-%m-%d %I:%M:%S %p"),
         "username": username or "Anonymous",
@@ -118,16 +131,6 @@ def record_audit_log(username, verified_role, query_text, attempted_role=None, s
     with open(AUDIT_LOG_FILE, 'w', encoding='utf-8') as f:
         json.dump(logs, f, indent=4)
 
-# Initialize document metadata for pre-existing documents if needed
-_existing_meta = load_doc_metadata()
-if not _existing_meta:
-    _initial_meta = {
-        "EAD_Module_4.docx": {"role": "manager", "category": "Executive", "uploaded_by": "Mukilan"},
-        "MODULE_3.docx": {"role": "employee", "category": "General", "uploaded_by": "Employee1"},
-        "TEst.pdf": {"role": "employee", "category": "Technical", "uploaded_by": "Employee1"}
-    }
-    save_doc_metadata(_initial_meta)
-
 # --- STATIC FOLDER PATH FIX ---
 if getattr(sys, 'frozen', False):
     dist_dir = os.path.join(sys._MEIPASS, 'dist')
@@ -138,7 +141,29 @@ app = Flask(__name__, static_folder=dist_dir, static_url_path='/')
 app.config['MAX_CONTENT_LENGTH'] = 500 * 1024 * 1024
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 
-CORS(app, resources={r"/*": {"origins": "*", "expose_headers": ["X-Sources", "X-Role"]}})
+@app.before_request
+def authenticate():
+    if request.endpoint in (None, "serve_react", "static", "auth_login", "auth_logout"):
+        return
+    with _registry_lock:
+        sid = request.cookies.get(COOKIE)
+        username, expires = _sessions.get(sid, (None, 0))
+        if expires <= time.monotonic():
+            _sessions.pop(sid, None)
+            return jsonify(error="Please sign in again."), 401
+        account = load_users().get(username)
+        if not account or not account.get("password_hash"):
+            return jsonify(error="Account no longer available."), 401
+        g.username = username
+        g.role = account["role"]
+
+
+@app.after_request
+def prevent_shared_cache(response):
+    if request.endpoint not in ("serve_react", "static"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 # ============================================================
 # STARTUP: Pre-initialise heavy objects ONCE for ALL requests.
@@ -177,53 +202,92 @@ def serve_react():
         return app.send_static_file('index.html')
     return jsonify({
         "status": "Nexus Core Online",
-        "message": "Frontend build artifacts ready. Run 'npm run build' in frontend/ to generate static assets."
+        "message": "Frontend build not found. Run 'npm run build' in frontend/ to generate static assets."
     }), 200
 
 # --- USER IDENTITY AND AUTHENTICATION ENDPOINTS ---
 @app.route('/auth/login', methods=['POST'])
 def auth_login():
-    """Verify credentials and return verified user profile and role."""
-    data = request.get_json(silent=True) or {}
-    username = data.get('username', '').strip()
-    if not username:
-        return jsonify({"error": "Username is required."}), 400
+    data = json_object()
+    name = data.get("username")
+    password = data.get("password")
+    if not isinstance(name, str) or not isinstance(password, str) or not name.strip() or not password:
+        return jsonify(error="Enter your username and password."), 400
+    name = name.strip().lower()
+    account = load_users().get(name, {})
+    digest = account.get("password_hash")
+    if not digest or not check_password_hash(digest, password):
+        return jsonify(error="Check your username and password."), 401
+    sid = secrets.token_urlsafe(32)
+    now = time.monotonic()
+    with _registry_lock:
+        if load_users().get(name) != account:
+            return jsonify(error="Account changed. Please sign in again."), 401
+        for key, (_, expiry) in list(_sessions.items()):
+            if expiry <= now:
+                del _sessions[key]
+        _sessions.pop(request.cookies.get(COOKIE), None)
+        _sessions[sid] = (name, now + SESSION_SECONDS)
+    response = jsonify(authenticated=True, **public_user(account))
+    response.set_cookie(COOKIE, sid, httponly=True, secure=request.is_secure,
+                        samesite="Strict", max_age=SESSION_SECONDS)
+    return response
 
-    verified_role = get_verified_role(username)
-    return jsonify({
-        "authenticated": True,
-        "username": username,
-        "role": verified_role
-    }), 200
 
-@app.route('/users', methods=['GET'])
+@app.post("/auth/logout")
+def auth_logout():
+    with _registry_lock:
+        _sessions.pop(request.cookies.get(COOKIE), None)
+    response = jsonify(authenticated=False)
+    response.delete_cookie(COOKIE)
+    return response
+
+
+@app.get("/users")
 def list_users():
-    """List all registered system users (Manager only)."""
-    caller = request.headers.get('X-Username') or request.headers.get('Username')
-    if get_verified_role(caller) != 'manager':
-        return jsonify({"error": "Unauthorized: Manager role required."}), 403
-    users = load_users()
-    return jsonify(users), 200
+    if g.role != "manager":
+        return jsonify(error="Manager role required."), 403
+    return jsonify([public_user(u) for u in load_users().values()])
 
-@app.route('/users', methods=['POST'])
+
+@app.post("/users")
 def create_user():
-    """Register a new user (Manager only)."""
-    caller = request.headers.get('X-Username') or request.headers.get('Username')
-    if get_verified_role(caller) != 'manager':
-        return jsonify({"error": "Unauthorized: Manager role required."}), 403
+    if g.role != "manager":
+        return jsonify(error="Manager role required."), 403
+    data = json_object()
+    name, password = data.get("username"), data.get("password")
+    role = data.get("role", "employee")
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", name.strip()):
+        return jsonify(error="Use letters, digits, dots, underscores or hyphens in the username."), 400
+    if not isinstance(password, str) or len(password) < 12 or role not in ("manager", "employee"):
+        return jsonify(error="Choose a valid role and a password of at least 12 characters."), 400
+    name = name.strip()
+    with _registry_lock:
+        users = load_users()
+        if name.lower() in users:
+            return jsonify(error="That username is taken."), 409
+        users[name.lower()] = {"name": name, "role": role, "password_hash": generate_password_hash(password)}
+        save_users(users)
+    return jsonify(username=name, role=role), 201
 
-    data = request.get_json(silent=True) or {}
-    username = str(data.get('username', '')).strip().lower()
-    role = str(data.get('role', 'employee')).strip().lower()
-    if not username:
-        return jsonify({"error": "Username is required."}), 400
-    if role not in ('manager', 'employee'):
-        role = 'employee'
 
-    users = load_users()
-    users[username] = {"role": role, "name": data.get('username')}
-    save_users(users)
-    return jsonify({"message": f"User '{username}' registered with role '{role}'."}), 201
+@app.delete("/users/<username>")
+def remove_user(username):
+    if g.role != "manager":
+        return jsonify(error="Manager role required."), 403
+    name = username.lower()
+    if name == g.username:
+        return jsonify(error="You cannot remove your own account."), 400
+    with _registry_lock:
+        users = load_users()
+        if users.pop(name, None) is None:
+            return jsonify(error="Account not found."), 404
+        save_users(users)
+        for sid, (owner, _) in list(_sessions.items()):
+            if owner == name:
+                del _sessions[sid]
+    return "", 204
+
 
 # --- SERVE DOCUMENTS FOR IN-BROWSER VIEWING WITH RBAC ---
 @app.route('/documents/view/<path:filename>', methods=['GET'])
@@ -236,17 +300,17 @@ def view_document(filename):
     uploads_abs = os.path.abspath(app.config['UPLOAD_FOLDER'])
     target_path = os.path.join(uploads_abs, safe_filename)
 
-    if not os.path.exists(target_path):
+    if not safe_filename or filename != safe_filename or not os.path.isfile(target_path):
         return jsonify({"error": "Document not found."}), 404
 
-    caller = request.headers.get('X-Username') or request.args.get('username') or request.headers.get('Username')
-    verified_role = get_verified_role(caller)
+    caller = g.username
+    verified_role = g.role
 
     doc_meta = load_doc_metadata()
     doc_role = doc_meta.get(safe_filename, {}).get('role', 'manager')
 
     # Security rule: if doc is manager-restricted and caller is not a manager, deny access
-    if doc_role == 'manager' and verified_role != 'manager':
+    if doc_role != 'employee' and verified_role != 'manager':
         record_audit_log(caller, verified_role, f"VIEW_DOCUMENT: {safe_filename}", status="ACCESS_DENIED")
         return jsonify({"error": "Access Denied: You do not have permission to view this restricted document."}), 403
 
@@ -258,11 +322,11 @@ def is_casual_chat(query):
         "how are you", "good morning", "thanks", "thank you", "help"
     ]
     clean_query = re.sub(r'[^\w\s]', '', query.lower()).strip()
-    return clean_query in casual_phrases or len(clean_query.split()) < 3
+    return clean_query in casual_phrases
 
 @app.route('/query', methods=['POST'])
 def query_nexus():
-    data = request.get_json(silent=True) or {}
+    data = json_object()
     user_query = data.get('query', '')
 
     # Validation: empty or non-string query check
@@ -270,13 +334,12 @@ def query_nexus():
         return jsonify({"error": "Query cannot be empty."}), 400
 
     user_query = user_query.strip()
-    username   = data.get('username', 'Unknown User')
-    claimed_role = data.get('role')
-
-    # SERVER-SIDE ROLE DERIVATION (Anti-Spoofing):
-    verified_role = get_verified_role(username, claimed_role)
-
-    print(f"\n[QUERY] '{user_query}' | User: {username} | Verified Role: {verified_role} (Claimed: {claimed_role})")
+    username = g.username
+    verified_role = g.role
+    claimed_role = data.get("role")
+    chat_history = data.get("history", [])
+    if not isinstance(chat_history, list) or any(not isinstance(msg, dict) for msg in chat_history):
+        return jsonify(error="History must be a list of messages."), 400
 
     # Record Audit Log
     record_audit_log(username, verified_role, user_query, attempted_role=claimed_role)
@@ -284,7 +347,7 @@ def query_nexus():
     # --- CASUAL CHAT SHORTCUT ---
     if is_casual_chat(user_query):
         if MOCK_AI_MODE:
-            mock_greeting = "Hello! I am Nexus Core, your secure Document Intelligence Assistant. How may I assist you today?"
+            mock_greeting = "Hello! What would you like to find in your documents?"
             return Response(mock_greeting, mimetype='text/plain', headers={"X-Sources": "[]", "X-Role": verified_role})
         try:
             llm = _llm_social or ChatOllama(model=GEN_MODEL, temperature=0.3)
@@ -315,6 +378,8 @@ def query_nexus():
         # Mock retrieval for isolated testing based on document metadata
         doc_meta = load_doc_metadata()
         for doc_name, meta in doc_meta.items():
+            if not os.path.isfile(os.path.join(app.config["UPLOAD_FOLDER"], doc_name)):
+                continue
             if verified_role == "manager" or meta.get('role') == "employee":
                 if any(word in user_query.lower() for word in doc_name.lower().split('_') + [meta.get('category', '').lower()]):
                     class MockDoc:
@@ -342,7 +407,7 @@ def query_nexus():
             src_page  = doc.metadata.get('page', 1)
             src_sheet = doc.metadata.get('sheet', None)
 
-            dedup_key = f"{src_name}::{src_page}"
+            dedup_key = (src_name, src_page, src_sheet)
             content_snippet = doc.page_content[:80].strip()
             if content_snippet in seen_content:
                 continue
@@ -367,7 +432,6 @@ def query_nexus():
 
     # --- CHAT HISTORY ---
     history_text = ""
-    chat_history = data.get('history', [])
     for msg in chat_history[-6:]:
         role_label = "User" if msg.get('role') == "user" else "Nexus"
         history_text += f"{role_label}: {msg.get('text', '')}\n"
@@ -414,8 +478,8 @@ def query_nexus():
 
 @app.route('/upload', methods=['POST'])
 def upload_file():
-    caller = request.headers.get('X-Username') or request.form.get('username') or request.headers.get('Username')
-    verified_role = get_verified_role(caller)
+    caller = g.username
+    verified_role = g.role
 
     # Security check: only managers can ingest into knowledge base
     if verified_role != 'manager':
@@ -436,6 +500,9 @@ def upload_file():
     except Exception:
         file_categories = {}
 
+    if not isinstance(file_categories, dict):
+        return jsonify(error="Expected file metadata keyed by filename."), 400
+
     processed_files = []
     errors = []
     doc_meta = load_doc_metadata()
@@ -448,6 +515,9 @@ def upload_file():
             try:
                 filename = secure_filename(file.filename)
                 save_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+                if not allowed_file(filename) or os.path.exists(save_path):
+                    errors.append(f"{file.filename}: Choose a unique filename with a supported extension.")
+                    continue
                 file.save(save_path)
                 category = file_categories.get(file.filename, "General")
 
@@ -465,6 +535,7 @@ def upload_file():
                         "uploaded_at": datetime.now().strftime("%Y-%m-%d %I:%M:%S %p")
                     }
                 else:
+                    os.remove(save_path)
                     errors.append(f"{filename}: {message}")
             except Exception as e:
                 errors.append(f"{file.filename}: {str(e)}")
@@ -481,8 +552,7 @@ def upload_file():
 def list_documents():
     """List documents filtered by the caller's server-verified role."""
     try:
-        caller = request.headers.get('X-Username') or request.args.get('username') or request.headers.get('Username')
-        verified_role = get_verified_role(caller)
+        verified_role = g.role
 
         doc_meta = load_doc_metadata()
         files = os.listdir(app.config['UPLOAD_FOLDER'])
@@ -506,20 +576,21 @@ def list_documents():
 
 @app.route('/documents/<filename>', methods=['DELETE'])
 def delete_document(filename):
-    caller = request.headers.get('X-Username') or request.headers.get('Username')
-    if get_verified_role(caller) != 'manager':
+    if g.role != 'manager':
         return jsonify({"error": "Unauthorized: Manager role required."}), 403
 
     safe_filename = secure_filename(filename)
+    if not safe_filename or filename != safe_filename:
+        return jsonify(error='Invalid filename.'), 400
     file_path = os.path.join(app.config['UPLOAD_FOLDER'], safe_filename)
 
-    if not MOCK_AI_MODE and PINECONE_KEY:
+    if not MOCK_AI_MODE:
         try:
             pc = Pinecone(api_key=PINECONE_KEY)
             index = pc.Index(INDEX_NAME)
             index.delete(filter={"source": {"$eq": safe_filename}})
         except Exception:
-            pass
+            return jsonify(error="Cannot remove the index entries. File retained."), 503
 
     # Update metadata
     doc_meta = load_doc_metadata()
@@ -534,24 +605,23 @@ def delete_document(filename):
 
 @app.route('/documents/bulk_delete', methods=['POST'])
 def bulk_delete_documents():
-    caller = request.headers.get('X-Username') or request.headers.get('Username')
-    if get_verified_role(caller) != 'manager':
+    if g.role != 'manager':
         return jsonify({"error": "Unauthorized: Manager role required."}), 403
 
-    data = request.get_json(silent=True) or {}
+    data = json_object()
     filenames = data.get('filenames', [])
     deleted = []
 
-    if not filenames:
+    if not isinstance(filenames, list) or not filenames or not all(isinstance(f, str) and f and f == secure_filename(f) for f in filenames):
         return jsonify({"error": "No files provided."}), 400
 
-    if not MOCK_AI_MODE and PINECONE_KEY:
+    if not MOCK_AI_MODE:
         try:
             pc = Pinecone(api_key=PINECONE_KEY)
             index = pc.Index(INDEX_NAME)
             index.delete(filter={"source": {"$in": filenames}})
         except Exception:
-            pass
+            return jsonify(error="Cannot remove the index entries. Files retained."), 503
 
     doc_meta = load_doc_metadata()
     for filename in filenames:
@@ -568,8 +638,7 @@ def bulk_delete_documents():
 
 @app.route('/logs', methods=['GET'])
 def get_audit_logs():
-    caller = request.headers.get('X-Username') or request.headers.get('Username')
-    if get_verified_role(caller) != 'manager':
+    if g.role != 'manager':
         return jsonify({"error": "Unauthorized Access: Manager role required."}), 403
 
     if os.path.exists(AUDIT_LOG_FILE):
@@ -584,8 +653,8 @@ def open_browser():
     webbrowser.open_new('http://127.0.0.1:5001/')
 
 if __name__ == '__main__':
-    print("Starting Nexus Server...")
+    setup_manager()
     if os.environ.get("OPEN_BROWSER", "false").lower() == "true":
         Timer(3, open_browser).start()
     port = int(os.environ.get("PORT", 5001))
-    app.run(host='0.0.0.0', port=port, debug=False, threaded=True)
+    app.run(host='127.0.0.1', port=port, debug=False, threaded=True)
