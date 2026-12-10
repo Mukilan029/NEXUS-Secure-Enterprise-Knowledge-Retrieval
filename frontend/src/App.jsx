@@ -2,23 +2,23 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import axios from "axios";
 import { Send, Shield, Bot, FileText, Database, FolderInput, FilePlus, Lock, UserCheck, UserPlus, Users, Trash2, Download, FileDigit, ClipboardList, ExternalLink } from "lucide-react";
 
-const API_BASE = import.meta.env.VITE_API_BASE !== undefined
-  ? import.meta.env.VITE_API_BASE
-  : (typeof window !== "undefined" && window.location.port === "5001" ? "" : "http://127.0.0.1:5001");
+const API_BASE = import.meta.env.VITE_API_BASE ?? (import.meta.env.DEV ? "/api" : "");
+const api = axios.create({ baseURL: API_BASE });
+
+api.interceptors.response.use(response => response, error => {
+  if (error.response?.status === 401 && error.config?.url !== "/auth/login") {
+    window.location.reload();
+  }
+  return Promise.reject(error);
+});
 
 export default function App() {
-  const [userDB, setUserDB] = useState(() => {
-    const savedUsers = localStorage.getItem("nexus_users");
-    if (savedUsers) return JSON.parse(savedUsers);
-    return [
-      { username: "Mukilan", password: "admin123", role: "manager" },
-      { username: "Employee1", password: "emp123", role: "employee" }
-    ];
-  });
-
+  const [userDB, setUserDB] = useState([]);
+  const [documentRole, setDocumentRole] = useState("manager");
   useEffect(() => {
-    localStorage.setItem("nexus_users", JSON.stringify(userDB));
-  }, [userDB]);
+    // Discard the old demo's plaintext credential cache on upgrade.
+    localStorage.removeItem("nexus_users");
+  }, []);
 
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loginUser, setLoginUser] = useState("");
@@ -30,17 +30,17 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [messages, setMessages] = useState([{ role: "bot", text: "Ask a question about the documents you can access." }]);
   const [loading, setLoading] = useState(false);
-  const [files, setFiles] = useState([]); 
+  const [files, setFiles] = useState([]);
   const [uploadStatus, setUploadStatus] = useState("");
   const [databaseFiles, setDatabaseFiles] = useState([]);
   const [selectedFiles, setSelectedFiles] = useState(new Set());
-  
-  // NEW: State for Audit Logs
+
+
   const [auditLogs, setAuditLogs] = useState([]);
 
   const [newUsername, setNewUsername] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [newRole, setNewRole] = useState("manager");
+  const [newRole, setNewRole] = useState("employee");
   const [adminMessage, setAdminMessage] = useState("");
 
   const fileInputRef = useRef(null);
@@ -48,43 +48,46 @@ export default function App() {
 
   const fetchDocuments = useCallback(async () => {
     try {
-      const headers = currentUser ? { "X-Username": currentUser.username } : {};
-      const res = await axios.get(`${API_BASE}/documents`, { headers });
-      setDatabaseFiles(res.data);
-    } catch { console.error("Failed to load documents"); }
-  }, [currentUser]);
+      const { data } = await api.get("/documents");
+      setDatabaseFiles(data);
+      setSelectedFiles(new Set());
+    } catch { setUploadStatus("Could not load documents."); }
+  }, []);
 
-  // Fetch Audit Logs Function
   const fetchLogs = useCallback(async () => {
-    if (!currentUser) return;
     try {
-      const res = await axios.get(`${API_BASE}/logs`, {
-        headers: { "X-Username": currentUser.username, "Role": currentUser.role }
-      });
-      setAuditLogs(res.data.reverse());
-    } catch { console.error("Failed to load logs"); }
-  }, [currentUser]);
+      const { data } = await api.get("/logs");
+      setAuditLogs(data.reverse());
+    } catch { window.alert("Could not load search history."); }
+  }, []);
 
-
-  const handleLogin = (e) => {
-    e.preventDefault();
-    setLoginError("");
-    const foundUser = userDB.find(u => u.username.toLowerCase() === loginUser.toLowerCase() && u.password === loginPass);
-    if (foundUser) {
-      setCurrentUser(foundUser);
-      setIsAuthenticated(true);
-      setActiveTab("chat");
-    } else {
-      setLoginError("Check your username and password and try again.");
-    }
+  const fetchUsers = async () => {
+    try {
+      const { data } = await api.get("/users");
+      setUserDB(data);
+    } catch { setAdminMessage("Could not load the account list."); }
   };
 
-  const handleLogout = () => {
-    setIsAuthenticated(false);
-    setCurrentUser(null);
-    setLoginUser("");
-    setLoginPass("");
-    setMessages([{ role: "bot", text: "Ask a question about the documents you can access." }]);
+  const handleLogin = async (event) => {
+    event.preventDefault();
+    setLoginError("");
+    setLoading(true);
+    try {
+      const { data } = await api.post("/auth/login", { username: loginUser, password: loginPass });
+      setCurrentUser(data);
+      setLoginPass("");
+      setIsAuthenticated(true);
+      setActiveTab("chat");
+    } catch (error) {
+      setLoginError(error.response?.data?.error || "Could not reach the server. Check that Flask is running.");
+    } finally { setLoading(false); }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await api.post("/auth/logout");
+      window.location.reload();
+    } catch { window.alert("Sign-out failed. Check your connection and try again."); }
   };
 
   const handleClearChat = () => setMessages([{ role: "bot", text: "Ask a question about the documents you can access." }]);
@@ -100,26 +103,29 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
-  const handleCreateAccount = (e) => {
-    e.preventDefault();
-    if (userDB.some(u => u.username.toLowerCase() === newUsername.toLowerCase())) {
-        setAdminMessage("That username is taken.");
-        return;
+  const handleCreateAccount = async (event) => {
+    event.preventDefault();
+    try {
+      const { data } = await api.post("/users", {
+        username: newUsername, password: newPassword, role: newRole
+      });
+      setAdminMessage(`Added ${data.username} as ${data.role}.`);
+      setNewUsername("");
+      setNewPassword("");
+      await fetchUsers();
+    } catch (error) {
+      setAdminMessage(error.response?.data?.error || "Could not create the account.");
     }
-    setUserDB([...userDB, { username: newUsername, password: newPassword, role: newRole }]);
-    setAdminMessage(`Added ${newUsername} as ${newRole}.`);
-    setNewUsername("");
-    setNewPassword("");
   };
 
-  const handleDeleteUser = (usernameToDelete) => {
-    if (usernameToDelete.toLowerCase() === currentUser.username.toLowerCase()) {
-        setAdminMessage("You can’t remove your own account.");
-        return;
-    }
-    if (window.confirm(`Delete ${usernameToDelete}?`)) {
-        setUserDB(userDB.filter(u => u.username !== usernameToDelete));
-        setAdminMessage(`User ${usernameToDelete} deleted.`);
+  const handleDeleteUser = async (username) => {
+    if (!window.confirm(`Remove ${username} and sign them out?`)) return;
+    try {
+      await api.delete(`/users/${encodeURIComponent(username)}`);
+      setAdminMessage(`Removed ${username}.`);
+      await fetchUsers();
+    } catch (error) {
+      setAdminMessage(error.response?.data?.error || "Could not remove the account.");
     }
   };
 
@@ -127,9 +133,7 @@ export default function App() {
     if (!window.confirm(`Permanently delete ${filename}?`)) return;
     setUploadStatus(`Deleting ${filename}...`);
     try {
-      const res = await axios.delete(`${API_BASE}/documents/${filename}`, { 
-        headers: { "X-Username": currentUser.username, "Role": currentUser.role }
-      });
+      const res = await api.delete(`/documents/${encodeURIComponent(filename)}`);
       setUploadStatus(`${res.data.message}`);
       fetchDocuments();
     } catch { setUploadStatus("Failed to delete."); }
@@ -154,10 +158,7 @@ export default function App() {
     if (!window.confirm(`Permanently delete ${selectedFiles.size} selected file(s)?`)) return;
     setUploadStatus(`Deleting ${selectedFiles.size} file(s)...`);
     try {
-      const res = await axios.post(`${API_BASE}/documents/bulk_delete`, 
-        { filenames: Array.from(selectedFiles) }, 
-        { headers: { "X-Username": currentUser.username, "Role": currentUser.role }}
-      );
+      const res = await api.post("/documents/bulk_delete", { filenames: [...selectedFiles] });
       setUploadStatus(`${res.data.message}`);
       setSelectedFiles(new Set());
       fetchDocuments();
@@ -165,7 +166,7 @@ export default function App() {
   };
 
   const handleAsk = async () => {
-    if (!query.trim()) return;
+    if (loading || !query.trim()) return;
     const newMessages = [...messages, { role: "user", text: query }];
     setMessages(newMessages);
     setQuery("");
@@ -174,17 +175,13 @@ export default function App() {
     try {
       const response = await fetch(`${API_BASE}/query`, {
         method: "POST",
-        headers: { 
-          "Content-Type": "application/json",
-          "X-Username": currentUser.username
-        },
-        body: JSON.stringify({ 
-            query: query, 
-            role: currentUser.role, 
-            username: currentUser.username,
-            history: newMessages 
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, history: messages }),
       });
+      if (response.status === 401) {
+        window.location.reload();
+        return;
+      }
 
       if (!response.ok) {
         const errData = await response.json();
@@ -197,7 +194,7 @@ export default function App() {
       const sources = sourcesHeader ? JSON.parse(sourcesHeader) : [];
       let botResponseText = "";
       setMessages(prev => [...prev, { role: "bot", text: "", sources }]);
-      
+
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       while (true) {
@@ -206,7 +203,7 @@ export default function App() {
         botResponseText += decoder.decode(value, { stream: true });
         setMessages(prev => {
           const updated = [...prev];
-          updated[updated.length - 1].text = botResponseText;
+          updated[updated.length - 1] = { ...updated.at(-1), text: botResponseText };
           return updated;
         });
       }
@@ -230,20 +227,17 @@ export default function App() {
       fileCategories[file.name] = file.webkitRelativePath ? (file.webkitRelativePath.split('/').length > 1 ? file.webkitRelativePath.split('/')[file.webkitRelativePath.split('/').length - 2] : "General") : "General";
     });
     formData.append("file_metadata", JSON.stringify(fileCategories));
-    formData.append("role", currentUser.role); 
-    formData.append("username", currentUser.username);
+    formData.append("doc_role", documentRole);
 
     try {
-      const res = await axios.post(`${API_BASE}/upload`, formData, { 
-        headers: { 
-          "Content-Type": "multipart/form-data",
-          "X-Username": currentUser.username
-        } 
-      });
-      setUploadStatus(res.data.message);
-      setFiles([]); 
-      fetchDocuments(); 
-    } catch { setUploadStatus("Upload failed. Check the server connection and try again."); }
+      const { data } = await api.post("/upload", formData);
+      setUploadStatus([data.message, ...data.errors].join(" "));
+      setFiles([]);
+      setDocumentRole("manager");
+      fetchDocuments();
+    } catch (error) {
+      setUploadStatus(error.response?.data?.errors?.join(" ") || "Upload failed. Check your files and connection.");
+    }
     setLoading(false);
   };
 
@@ -274,7 +268,7 @@ export default function App() {
               </div>
             </div>
             {loginError && <div className="text-red-400 text-sm text-center bg-red-900/20 py-2 rounded-lg border border-red-900/50">{loginError}</div>}
-            <button type="submit" className="w-full bg-teal-600 hover:bg-teal-500 text-white font-bold py-3 rounded-lg flex items-center justify-center gap-2"><Shield size={20} /> Sign in</button>
+            <button type="submit" disabled={loading} className="w-full bg-teal-600 hover:bg-teal-500 text-white font-bold py-3 rounded-lg flex items-center justify-center gap-2"><Shield size={20} /> Sign in</button>
           </form>
         </div>
       </div>
@@ -288,7 +282,7 @@ export default function App() {
         <div className="mb-8 p-4 bg-zinc-900 rounded-xl border border-gray-700">
             <p className="text-xs text-gray-500 uppercase font-bold tracking-tight">Signed in as</p>
             <p className="text-white font-medium capitalize flex items-center gap-2 mt-1">
-                <UserCheck size={16} className={currentUser.role === "manager" ? "text-teal-400" : "text-green-400"}/> 
+                <UserCheck size={16} className={currentUser.role === "manager" ? "text-teal-400" : "text-green-400"}/>
                 {currentUser.username} <span className="text-xs text-gray-500">({currentUser.role})</span>
             </p>
         </div>
@@ -298,7 +292,7 @@ export default function App() {
             {currentUser.role === "manager" && (
                 <>
                     <button onClick={() => { setActiveTab("upload"); fetchDocuments(); }} className={`p-3 rounded-lg flex items-center gap-3 ${activeTab === "upload" ? "bg-gray-700 text-white" : "text-zinc-300 hover:text-white"}`}> <Database size={20} /> Documents </button>
-                    <button onClick={() => setActiveTab("admin")} className={`p-3 rounded-lg flex items-center gap-3 ${activeTab === "admin" ? "bg-gray-700 text-white" : "text-zinc-300 hover:text-white"}`}> <Users size={20} /> Team </button>
+                    <button onClick={() => { setActiveTab("admin"); fetchUsers(); }} className={`p-3 rounded-lg flex items-center gap-3 ${activeTab === "admin" ? "bg-gray-700 text-white" : "text-zinc-300 hover:text-white"}`}> <Users size={20} /> Team </button>
                     <button onClick={() => { setActiveTab("logs"); fetchLogs(); }} className={`p-3 rounded-lg flex items-center gap-3 ${activeTab === "logs" ? "bg-gray-700 text-white" : "text-zinc-300 hover:text-white"}`}> <ClipboardList size={20} /> Activity </button>
                 </>
             )}
@@ -313,7 +307,7 @@ export default function App() {
                     <span className="text-sm text-zinc-300 font-medium">Signed in</span>
                     <div className="flex gap-3">
                         <button onClick={handleExportChat} className="flex items-center gap-2 text-sm text-teal-400 hover:text-teal-300 transition-colors bg-teal-900/20 px-3 py-1.5 rounded-lg border border-teal-900/50"><Download size={16} /> Export</button>
-                        <button onClick={handleClearChat} className="flex items-center gap-2 text-sm text-red-400 hover:text-red-300 transition-colors bg-red-900/20 px-3 py-1.5 rounded-lg border border-red-900/50"><Trash2 size={16} /> Clear chat</button>
+                        <button disabled={loading} onClick={handleClearChat} className="flex items-center gap-2 text-sm text-red-400 hover:text-red-300 transition-colors bg-red-900/20 px-3 py-1.5 rounded-lg border border-red-900/50"><Trash2 size={16} /> Clear chat</button>
                     </div>
                 </div>
                 <div className="flex-1 p-8 overflow-y-auto space-y-6">
@@ -328,8 +322,7 @@ export default function App() {
                                 <div className="flex flex-wrap gap-2">
                                     {msg.sources.map((src, i) => {
                                         const pageParam = src.page ? `#page=${src.page}` : "";
-                                        const userParam = currentUser?.username ? `?username=${encodeURIComponent(currentUser.username)}` : "";
-                                        const href = `${API_BASE}/documents/view/${encodeURIComponent(src.name)}${userParam}${pageParam}`;
+                                        const href = `${API_BASE}/documents/view/${encodeURIComponent(src.name)}${pageParam}`;
                                         const label = src.sheet
                                             ? `${src.name} — ${src.sheet}`
                                             : `${src.name}${src.page ? ` (p.${src.page})` : ""}`;
@@ -379,17 +372,24 @@ export default function App() {
                     </div>
                     <div className="border-2 border-dashed border-gray-600 rounded-xl p-8 text-center bg-zinc-900/50">
                         <FileText className="mx-auto mb-4 text-gray-500" size={40} />
-                        <p className="text-gray-300 font-medium mb-1">{files.length > 0 ? `${files.length} Item(s) Selected` : "Select data to add to the knowledge base"}</p>
+                        <p className="text-gray-300 font-medium mb-1">{files.length > 0 ? `${files.length} Item(s) Selected` : "Choose documents to index"}</p>
                         <p className="text-gray-500 text-xs mb-6">Supported: PDF, DOCX, TXT, PPTX, XLSX, XLS</p>
                         <div className="flex gap-4 justify-center">
-                            <button onClick={() => fileInputRef.current.click()} className="flex items-center gap-2 bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-xl"><FilePlus size={18} /> Select File(s)</button>
+                            <button onClick={() => fileInputRef.current.click()} className="flex items-center gap-2 bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-xl"><FilePlus size={18} /> Select files</button>
                             <button onClick={() => folderInputRef.current.click()} className="flex items-center gap-2 bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-xl"><FolderInput size={18} /> Select folder</button>
                         </div>
                         <input type="file" multiple ref={fileInputRef} accept=".pdf,.docx,.txt,.pptx,.ppt,.xlsx,.xls" onChange={handleFileChange} className="hidden" />
                         <input type="file" multiple webkitdirectory="" directory="" ref={folderInputRef} accept=".pdf,.docx,.txt,.pptx,.ppt,.xlsx,.xls" onChange={handleFileChange} className="hidden" />
                     </div>
                     <div className="mt-6">
-                        <button onClick={handleUpload} disabled={files.length === 0 || loading} className="w-full bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white font-bold p-4 rounded-xl">{loading ? "Indexing Data..." : "Upload to Documents"}</button>
+                        <label className="mb-4 flex items-center justify-between">
+                            Who can read these files?
+                            <select value={documentRole} onChange={e => setDocumentRole(e.target.value)} className="bg-gray-900 p-2">
+                                <option value="manager">Managers only</option>
+                                <option value="employee">Everyone on the team</option>
+                            </select>
+                        </label>
+                        <button onClick={handleUpload} disabled={files.length === 0 || loading} className="w-full bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white font-bold p-4 rounded-xl">{loading ? "Indexing…" : "Upload documents"}</button>
                     </div>
                     {uploadStatus && <div className="mt-6 p-4 rounded-lg text-sm text-center font-medium bg-zinc-900/50 border border-gray-700 text-gray-300">{uploadStatus}</div>}
                 </div>
@@ -442,7 +442,7 @@ export default function App() {
                             </div>
                             <div>
                                 <label className="block text-xs text-zinc-300 mb-1 uppercase tracking-wide">Password</label>
-                                <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full bg-gray-800 text-white p-3 rounded-lg border border-gray-600 focus:border-green-500 outline-none" required />
+                                <input type="password" minLength={12} placeholder="At least 12 characters" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full bg-gray-800 text-white p-3 rounded-lg border border-gray-600 focus:border-green-500 outline-none" required />
                             </div>
                             <button type="submit" className="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-3 mt-4 rounded-lg flex items-center justify-center gap-2"><UserPlus size={20} /> Create Account</button>
                         </form>
@@ -454,7 +454,7 @@ export default function App() {
                             {userDB.map((user, idx) => (
                                 <div key={idx} className="flex justify-between items-center bg-gray-800 p-3 rounded-lg border border-gray-700">
                                     <div className="flex flex-col"><span className="text-white font-medium">{user.username}</span><span className={`text-xs uppercase font-bold tracking-tight ${user.role === 'manager' ? 'text-teal-400' : 'text-green-400'}`}>{user.role}</span></div>
-                                    <button onClick={() => handleDeleteUser(user.username)} className="text-zinc-300 hover:text-red-400 hover:bg-red-900/20 p-2 rounded-lg transition-all"><Trash2 size={18} /></button>
+                                    <button aria-label={`Remove ${user.username}`} disabled={user.username === currentUser.username} onClick={() => handleDeleteUser(user.username)} className="text-zinc-300 hover:text-red-400 hover:bg-red-900/20 p-2 rounded-lg transition-all"><Trash2 size={18} /></button>
                                 </div>
                             ))}
                         </div>
