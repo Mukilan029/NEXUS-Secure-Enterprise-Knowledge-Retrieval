@@ -9,7 +9,25 @@ Can two people ask the same question and get answers from different documents? I
 | Review the interface | [React application](frontend/src/App.jsx) |
 | Check behaviour | [Test suite](backend/test_suite.py) |
 
-> **Development use.** The client stores user records in browser storage. Use test credentials and sample documents. Verify server-side authorization and data handling before connecting sensitive records.
+> **Local demo.** Start Flask from a terminal and choose a password for `admin` on the first run. Use sample documents. Live retrieval sends embeddings and document metadata to Pinecone.
+
+## Try it without cloud services
+
+From the repository root, use an active Python virtual environment and Node.js 22.12 or newer.
+
+```sh
+python -m pip install flask python-dotenv
+cd frontend
+npm ci
+npm run build
+cd ../backend
+```
+
+In PowerShell, run `$env:MOCK_AI_MODE="true"`. In a Unix shell, run `export MOCK_AI_MODE=true`. Then run `python app.py` and open [127.0.0.1:5001](http://127.0.0.1:5001). Choose a password with at least 12 characters when prompted. For noninteractive setup, supply `NEXUS_MANAGER_PASSWORD` via your environment on the first run only.
+
+Sign in as `admin`, create an employee in **Team**, and upload a sample text file with **Everyone on the team** selected. Sign out and try the employee account. In mock mode a query matching the filename or category returns simulated text and a source link. Mock uploads are local and do not create vectors. Use separate test documents from any live index.
+
+To enable live retrieval, stop the process, clear the mock environment variable and follow the full setup below. Environment variables override the local `.env` file.
 
 <details>
 <summary>Stack, architecture and project layout</summary>
@@ -22,7 +40,7 @@ Can two people ask the same question and get answers from different documents? I
 | **Styling** | Tailwind CSS 3 | Utility-first CSS | Responsive dark-mode interface |
 | **Icons** | Lucide React | SVG icon set | Enterprise iconography |
 | **Backend API** | Flask 3.1, Python 3.12 | RESTful WSGI | Routing, RBAC authorization, and streaming endpoints |
-| **CORS** | Flask-CORS 6.0 | Cross-Origin middleware | Controlled API access and exposed headers |
+| **Session** | Flask and Werkzeug | Same-origin cookie | Password verification and local account management |
 | **AI Orchestration** | LangChain 1.4 | RAG Framework | Text splitting, prompt engineering, output parsing |
 | **Local LLM** | Ollama (`llama3`) | 8B parameter model | On-premises neural response generation |
 | **Embeddings** | Ollama (`nomic-embed-text`) | 768-dim dense vectors | Semantic vectorization of document chunks |
@@ -117,7 +135,7 @@ NEXUS-Secure-Enterprise-Knowledge-Retrieval/
 
 ### Prerequisites
 - **Python**: 3.10, 3.11, or 3.12
-- **Node.js**: 18.x, 20.x, or 22.x LTS
+- **Node.js**: 20.19+ or 22.12+
 - **Git**: 2.30+
 - **Ollama**: Download from [ollama.com](https://ollama.com/) (for live local LLM inference)
 - **Pinecone Account**: Free API key from [pinecone.io](https://www.pinecone.io/) (for cloud vector storage)
@@ -152,7 +170,7 @@ pip install -r requirements.txt
 ### 3. Frontend Setup
 ```bash
 cd ../frontend
-npm install
+npm ci
 npm run build
 ```
 
@@ -249,74 +267,22 @@ Open **`http://localhost:5173/`** in your browser.
 
 ## Automated Testing
 
-Run the comprehensive test suite to verify ingestion, API routes, and RBAC security:
+From the repository root, run `python backend/test_suite.py`. The API checks use temporary files, a Flask test client and simulated retrieval. They cover login, logout, expiry, access to documents and logs, account removal, short queries, and attempts to submit another user’s identity. Chunking requires the indexing dependencies. Extraction checks skip when their optional sample documents are absent.
 
-```bash
-cd backend
-python test_suite.py
-```
-
-### Recorded test results
-
-```
-==================================================
-RUNNING NEXUS COMPREHENSIVE AUTOMATED TEST SUITE
-==================================================
-  [PASS] Chunking: 12 chunks created with security metadata preserved.
-  [PASS] DOCX Extraction: 27047 characters extracted.
-  [PASS] PDF Extraction: 12 pages loaded.
-  [PASS] Known user role verification.
-  [PASS] Role spoofing defense: privilege escalation blocked.
-  [PASS] Unknown and empty identities strictly default to lowest privilege.
-  [PASS] Audit logging: query event recorded with user and role.
-  [PASS] Casual chat shortcut responds properly.
-  [PASS] Document listing RBAC: manager documents hidden from employee list.
-  [PASS] Document view RBAC: unauthorized document view blocked (403), authorized permitted (200).
-  [PASS] Query input validation: empty and malformed queries rejected with 400.
-  [PASS] Audit logs RBAC: unauthorized access denied (403), manager permitted (200).
-  [PASS] Root endpoint response 200.
-==================================================
-Tests run: 13 | Failures: 0 | Errors: 0 | Skipped: 0
-==================================================
-```
-
----
+For the client, run `npm run lint` and `npm run build` inside `frontend/`. With Flask running, `python backend/test_server.py` prompts for a local account and a question.
 
 ## Security & RBAC Enforcement
 
-### 1. Zero Trust on Client Role Claims
-In naive implementations, clients send `{ "role": "manager" }`, allowing trivial privilege escalation. NEXUS enforces **server-side role derivation**:
-- The client provides its identity credentials (`username`).
-- The backend resolves the authentic role against `users.json`.
-- If an employee attempts to claim `manager`, the server forcibly downgrades the role to `employee` and records a security incident in the audit logs.
+The browser submits credentials to `POST /auth/login`. Flask checks the password hash in `backend/users.json`, sends an HTTP-only SameSite cookie and looks up the account on each request. Usernames supplied in headers, URLs or the query body grant no privileges. Signing out, deleting an account or restarting Flask ends its sessions. Sessions expire after eight hours.
 
-### 2. Retrieval-Layer Firewall
-Pinecone vector searches apply deterministic metadata filters:
-- **Employee Filter**: `{"role": "employee"}`
-- **Manager Filter**: `{"role": {"$in": ["manager", "employee"]}}`
-This guarantees that confidential manager document chunks are physically eliminated by the vector index before prompt assembly.
+Managers can add or remove accounts, upload and delete files, and review search history. Uploads are manager-only by default. Employees can search or open files shared with the whole team. Live search applies the corresponding role filter in Pinecone.
 
-### 3. Document Storage & Endpoint Authorization
-- `GET /documents`: Employees see only employee-accessible files.
-- `GET /documents/view/<filename>`: Direct preview or download of manager-classified documents by unauthorized users returns HTTP 403 Forbidden.
-- `DELETE /documents/<filename>` & `POST /documents/bulk_delete`: Restricted strictly to verified managers.
-- `GET /logs`: System audit logs accessible only to managers.
-
-### Default Institutional Accounts
-
-| Username | Password | Role | Permissions |
-|---|---|---|---|
-| `Mukilan` | `admin123` | `manager` | Full Access: Query, Ingestion, Deletion, Audit Logs, Team Management |
-| `admin` | `admin123` | `manager` | Full Access |
-| `Employee1` | `emp123` | `employee` | Standard Access: Query public docs, View public docs |
-| `sriram` | `emp123` | `employee` | Standard Access |
-
----
+**Upgrading from the browser-only demo.** Rebuild the frontend and restart Flask together. The old shared passwords are no longer valid. The new client clears the old browser password cache. Recreate browser-only accounts in Team using fresh passwords. Legacy server entries without a hash cannot sign in. After verifying any old records, remove and recreate those entries through Team. Back up your account file first.
 
 ## Known Limitations
 
 1. **Cloud Vector Hosting**: While Ollama runs locally, Pinecone requires cloud internet connectivity. For fully disconnected or air-gapped deployments, an on-premises vector database is required.
-2. **Session Depth**: Current authentication uses session-level username verification designed for institutional demonstration. Production environments should integrate OAuth2/OIDC, SAML 2.0, or LDAP with signed JWT bearer tokens.
+2. **Local deployment**. One Flask process holds sessions in memory. The JSON audit file contains query text. Keep the service on loopback. Shared deployments need HTTPS, login throttling, durable session and account storage, and access controls for logs.
 3. **LLM VRAM Footprint**: Running `llama3` locally requires approximately 5 to 6 GB of dedicated GPU VRAM (or adequate CPU thread allocation).
 
 ---
@@ -326,8 +292,8 @@ This guarantees that confidential manager document chunks are physically elimina
 | Issue | Root Cause | Solution |
 |---|---|---|
 | `AI Engine Offline (503)` | Ollama service is not running | Run `ollama serve` in a terminal window. |
-| `(401) Invalid API key` | Missing or invalid Pinecone key | Add your Pinecone key to `backend/.env`. |
-| `Access Denied (403)` | Attempting manager action with employee role | Log in with manager credentials (`Mukilan` or `admin`). |
+| `401` | Session expired or sign-in failed | Sign in again with a local account. |
+| `Access Denied (403)` | Attempting manager action with employee role | Ask a manager to perform the action. |
 | `Frontend Not Found` | Static production bundle not generated | Run `npm run build` in the `frontend/` directory. |
 | `Query cannot be empty (400)` | Blank query submitted | Provide a non-empty text prompt. |
 
