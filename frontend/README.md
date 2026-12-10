@@ -1,48 +1,11 @@
-# NEXUS — Frontend Application
+# Nexus Library client
 
-This directory contains the Single Page Application (SPA) for the **NEXUS Secure Enterprise Knowledge Retrieval System**.
+The React client sends questions to Flask and displays streamed responses with links to the original files. A manager can choose who can search each upload, manage accounts and review query history.
 
-## Tech Stack
-- **Framework**: React 19
-- **Bundler & Dev Server**: Vite 7
-- **Styling**: Tailwind CSS 3
-- **Icons**: Lucide React
-- **HTTP Client**: Axios & Fetch API (with Server-Sent Events / streaming reader)
+## Local development
 
-## Features
-- **Neural Chat Interface**: Interactive AI conversation with real-time text streaming and clickable source citation chips.
-- **Knowledge Base Management**: Multi-format document uploader (PDF, DOCX, TXT, PPTX, XLSX, XLS) with folder selection and deletion controls.
-- **Role-Based Views**: Dynamic UI adaptation based on server-verified roles (`manager` vs `employee`).
-- **Team Management**: User account creation and management for administrators.
-- **Audit Log Viewer**: Real-time inspection of institutional AI query logs.
-- **Session Export**: Export chat sessions to local text files.
+Start Flask using the [first-run instructions](../README.md#try-it-without-cloud-services). In this directory, run `npm ci` followed by `npm run dev`. Open the local URL printed by Vite. Requests under `/api` go through the development proxy to Flask on 127.0.0.1 port 5001. The browser uses the same origin for sign-in, search and file previews.
 
-## Available Scripts
+## Production build
 
-In this directory, you can run:
-
-```bash
-# Install dependencies
-npm install
-
-# Start development server on http://localhost:5173/
-npm run dev
-
-# Run ESLint validation
-npm run lint
-
-# Build production bundle into dist/
-npm run build
-
-# Preview production build locally
-npm run preview
-```
-
-## API Configuration
-By default, the frontend dynamically targets the host:
-- When running under Vite dev mode (`localhost:5173`), API calls target `http://127.0.0.1:5001`.
-- When served directly by Flask from `dist/` on port 5001, API calls use relative paths.
-- To configure an explicit API backend, set the environment variable:
-  ```env
-  VITE_API_BASE=http://your-backend-host:5001
-  ```
+Run `npm run lint` and `npm run build`. Flask serves the compiled files in `dist/` alongside its API. Keep the default API location unless you configure a same-origin reverse proxy with a custom path in `VITE_API_BASE`. Never put credentials in Vite variables.
